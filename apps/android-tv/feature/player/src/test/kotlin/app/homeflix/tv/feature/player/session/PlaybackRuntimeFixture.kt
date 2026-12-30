@@ -249,6 +249,7 @@ internal class FakeBinding(
     var loadFailure: Exception? = null
     var positionSeconds = 30.0
     var isPaused = false
+    var silent = false
     var subtitleSelectionFailure: Exception? = null
     val nativeAudioSelections = mutableListOf<Int>()
     val nativeSubtitleSelections = mutableListOf<Int?>()
@@ -271,6 +272,7 @@ internal class FakeBinding(
 
     override fun pause() {
         isPaused = true
+        if (silent) return
         callbacks.onPlaybackStateChange(PlaybackEngineState.READY, false)
         callbacks.onPlayingChange(false)
     }
@@ -301,6 +303,7 @@ internal class FakeBinding(
 internal class CallRecordingSessionGateway : SessionReportGateway {
     val calls = mutableListOf<String>()
     var beforeStop: suspend () -> Unit = {}
+    val started = mutableListOf<SessionSnapshot>()
     val stopped = mutableListOf<SessionSnapshot>()
     val progress = mutableListOf<SessionSnapshot>()
 
@@ -309,6 +312,7 @@ internal class CallRecordingSessionGateway : SessionReportGateway {
         snapshot: SessionSnapshot,
     ) {
         calls.add("start")
+        started.add(snapshot)
     }
 
     override suspend fun reportProgress(
