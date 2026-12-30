@@ -35,6 +35,7 @@ internal class RuntimeFixture(
     var failNextNegotiation = false
     var availableSources = emptySet<String>()
     var rejectNextNegotiation = false
+    var holdAudioStart = false
     var nowMs = 0L
 
     private val telemetryGateway =
@@ -88,6 +89,7 @@ internal class RuntimeFixture(
                     bindPlayer = { callbacks ->
                         FakeBinding(callbacks).also {
                             it.loadFailure = nextBindingFailure
+                            it.silent = holdAudioStart
                             nextBindingFailure = null
                             bindings.add(it)
                         }
@@ -262,6 +264,7 @@ internal class FakeBinding(
         calls.add("load")
         loadFailure?.let { throw it }
         loadedStartSeconds = startSeconds
+        if (silent) callbacks.onPlaybackStateChange(PlaybackEngineState.BUFFERING, true)
     }
 
     override fun play() {

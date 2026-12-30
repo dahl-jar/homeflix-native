@@ -32,7 +32,7 @@ internal suspend fun PlaybackRuntime.loadAccepted(
             positionTracker?.armUserSeek(resumeSeconds)
             nextBinding.seekTo(resumeSeconds)
         }
-        if (paused) nextBinding.pause()
+        if (paused) pause()
         installed = true
     } finally {
         if (!installed && binding === nextBinding) {

@@ -147,8 +147,7 @@ private suspend fun PlaybackRuntime.replaceSource(
         } catch (failure: CancellationException) {
             throw failure
         } catch (expected: Exception) {
-            failPlayback(PLAYBACK_UNAVAILABLE_MESSAGE)
-            logTerminalFailure("no_compatible_source", expected)
+            failPlayback("no_compatible_source", expected)
             null
         }
     val canLoad = next != null && !closed
@@ -162,14 +161,18 @@ private suspend fun PlaybackRuntime.loadRecoveredSource(next: AcceptedPlayback):
     } catch (failure: CancellationException) {
         throw failure
     } catch (expected: Exception) {
-        failPlayback(PLAYBACK_UNAVAILABLE_MESSAGE)
-        logTerminalFailure("source_load_failed", expected)
+        failPlayback("source_load_failed", expected)
         false
     }
 
-internal fun PlaybackRuntime.failPlayback(reason: String) {
-    advancePipeline(PipelineEvent.Failed(reason))
-    update { it.copy(status = PlaybackStatus.FAILED, reason = reason) }
+internal fun PlaybackRuntime.failPlayback(
+    reason: String,
+    failure: Exception,
+) {
+    if (closed) return
+    advancePipeline(PipelineEvent.Failed(PLAYBACK_UNAVAILABLE_MESSAGE))
+    update { it.copy(status = PlaybackStatus.FAILED, reason = PLAYBACK_UNAVAILABLE_MESSAGE) }
+    logTerminalFailure(reason, failure)
 }
 
 private fun PlaybackRuntime.activePlayback(): Pair<AcceptedPlayback, PlayerBinding>? {

@@ -29,6 +29,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+private const val WAITING_STOPS_TIMEOUT_MS = 1_000L
 
 @Suppress("TooManyFunctions")
 class PlaybackRuntime(
@@ -75,9 +78,7 @@ class PlaybackRuntime(
         } catch (failure: CancellationException) {
             throw failure
         } catch (expected: Exception) {
-            if (closed) return
-            failPlayback(PLAYBACK_UNAVAILABLE_MESSAGE)
-            logTerminalFailure("startup_failed", expected)
+            failPlayback("startup_failed", expected)
         }
     }
 
@@ -106,7 +107,7 @@ class PlaybackRuntime(
         closed = true
         withContext(NonCancellable) {
             try {
-                if (binding == null) stops.pending().joinAll() else stops.cancel()
+                finishStops()
                 reportStopped(failed = status == PlaybackStatus.FAILED)
                 telemetry.log(
                     "pipeline_stopped",
@@ -128,6 +129,12 @@ class PlaybackRuntime(
                 }
             }
         }
+    }
+
+    private suspend fun finishStops() {
+        if (binding == null) return stops.pending().joinAll()
+        withTimeoutOrNull(WAITING_STOPS_TIMEOUT_MS) { stops.pending().joinAll() }
+        stops.cancel()
     }
 
     fun dismissNotice() {
