@@ -16,11 +16,14 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.compose.ContentFrame
@@ -56,6 +59,16 @@ private sealed interface PlayerBootstrap {
 }
 
 @Composable
+private fun KeepPlayerScreenOn() {
+    val hostView = LocalView.current
+    DisposableEffect(hostView) {
+        val previousKeepScreenOn = hostView.keepScreenOn
+        hostView.keepScreenOn = true
+        onDispose { hostView.keepScreenOn = previousKeepScreenOn }
+    }
+}
+
+@Composable
 fun PlayerScreen(
     gateway: PlayerGateway,
     baseUrl: String,
@@ -65,6 +78,7 @@ fun PlayerScreen(
     onExit: () -> Unit,
     fromStart: Boolean = false,
 ) {
+    KeepPlayerScreenOn()
     var bootstrap by remember { mutableStateOf<PlayerBootstrap>(PlayerBootstrap.Loading) }
     var retryToken by remember { mutableIntStateOf(0) }
 
@@ -139,23 +153,14 @@ private fun PlayerPlayback(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val player =
         remember(mediaRequestHeaders) {
             val dataSourceFactory =
                 DefaultHttpDataSource
                     .Factory()
                     .setDefaultRequestProperties(mediaRequestHeaders)
-            val loadControl =
-                DefaultLoadControl
-                    .Builder()
-                    .setBufferDurationsMs(
-                        PlaybackMemoryBudget.MINIMUM_BUFFER_MS,
-                        PlaybackMemoryBudget.MAXIMUM_BUFFER_MS,
-                        PlaybackMemoryBudget.BUFFER_FOR_PLAYBACK_MS,
-                        PlaybackMemoryBudget.BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
-                    ).setTargetBufferBytes(PlaybackMemoryBudget.TARGET_BUFFER_BYTES)
-                    .setPrioritizeTimeOverSizeThresholds(false)
-                    .build()
+            val loadControl = playbackLoadControl(playbackBufferBudget(Runtime.getRuntime().maxMemory()))
             ExoPlayer
                 .Builder(context)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
@@ -178,7 +183,10 @@ private fun PlayerPlayback(
                 dependencies =
                     PlaybackRuntimeDependencies(
                         negotiate = negotiator::negotiate,
-                        bindPlayer = ExoPlayerAdapter(player, scope)::bind,
+                        bindPlayer =
+                            ExoPlayerAdapter(player, scope) {
+                                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                            }::bind,
                         createReporter = { reporterContext -> PlaybackSessionReporter(gateway, reporterContext) },
                         telemetry = PlaybackTelemetry(gateway = gateway, pipeline = pipeline, scope = scope),
                         pipeline = pipeline,
@@ -192,6 +200,8 @@ private fun PlayerPlayback(
                     ),
             )
         }
+    PausePlaybackInBackground(player)
+    MatchPlaybackFrameRate(player)
     DisposableEffect(player) {
         onDispose { player.release() }
     }
@@ -204,6 +214,12 @@ private fun PlayerPlayback(
     var episodeMenuOpen by remember { mutableStateOf(false) }
     var seriesEpisodes by remember { mutableStateOf<List<PlayableItem>>(emptyList()) }
 
+    val exit: () -> Unit = {
+        scope.launch {
+            runtime.stop()
+            onExit()
+        }
+    }
     val skip = rememberSkipSegments(gateway, item, snapshot, runtime)
     val nextEpisode =
         rememberNextEpisode(
@@ -213,30 +229,49 @@ private fun PlayerPlayback(
             snapshot = snapshot,
             activeSegment = skip.activeSegment,
             onAdvance = onAdvance,
+            onFinished = onExit,
             runtime = runtime,
             scope = scope,
         )
 
     val controlsVisible = controls.visible(snapshot.status) && !snapshot.pipeline.visible
     val menuOpen = menu != null || episodeMenuOpen
+    val activeSkip = skip.activeSegment
+    val nextActive = nextEpisode.view.active
     LaunchedEffect(menuOpen) { controls.pinned = menuOpen }
-    LaunchedEffect(snapshot.status, controlsVisible, controls.pinned, controls.revision) {
+    LaunchedEffect(snapshot.status, controlsVisible, controls.pinned, controls.revision, controls.activityRevision) {
         if (controlsVisible && controls.shouldAutoHide(snapshot.status)) {
             delay(AUTO_HIDE_DELAY_MS)
             controls.hide()
         }
     }
-
-    val rootFocus = remember { FocusRequester() }
-    LaunchedEffect(controlsVisible, menuOpen) {
-        if (!controlsVisible && !menuOpen) rootFocus.requestFocus()
+    LaunchedEffect(controls.scrubTargetSeconds, controls.revision) {
+        if (controls.scrubTargetSeconds == null) return@LaunchedEffect
+        delay(SCRUB_COMMIT_DELAY_MS)
+        controls.takeScrubTarget()?.let(runtime::seekTo)
     }
 
-    val exit: () -> Unit = {
-        scope.launch {
-            runtime.stop()
-            onExit()
-        }
+    val rootFocus = remember { FocusRequester() }
+    val skipFocus = remember { FocusRequester() }
+    val nextFocus = remember { FocusRequester() }
+    LaunchedEffect(controlsVisible, menuOpen, activeSkip?.id, nextActive) {
+        val target =
+            when {
+                menuOpen -> null
+                nextActive -> nextFocus
+                controlsVisible -> null
+                activeSkip != null -> skipFocus
+                else -> rootFocus
+            }
+        target?.let { requester -> runCatching { requester.requestFocus() } }
+    }
+
+    val togglePlay: () -> Unit = {
+        runtime.togglePlayback()
+        controls.show()
+    }
+    val scrub: (Int, Int) -> Unit = { direction, repeatCount ->
+        controls.scrub(direction, repeatCount, snapshot.positionSeconds, snapshot.durationSeconds)
     }
     BackHandler {
         when {
@@ -255,21 +290,24 @@ private fun PlayerPlayback(
             Modifier
                 .fillMaxSize()
                 .background(Color.Black)
-                .onKeyEvent { event ->
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown) controls.recordActivity()
+                    false
+                }.onKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown || controlsVisible || menuOpen) {
                         false
                     } else {
                         when (event.key) {
-                            Key.DirectionLeft -> {
-                                runtime.seekBy(-PLAYER_SEEK_STEP_SECONDS)
-                                true
-                            }
-                            Key.DirectionRight -> {
-                                runtime.seekBy(PLAYER_SEEK_STEP_SECONDS)
-                                true
+                            Key.DirectionLeft, Key.DirectionRight -> {
+                                if (nextActive) {
+                                    false
+                                } else {
+                                    val direction = if (event.key == Key.DirectionLeft) -1 else 1
+                                    scrub(direction, event.nativeKeyEvent.repeatCount)
+                                    true
+                                }
                             }
                             Key.DirectionCenter, Key.Enter -> {
-                                val activeSkip = skip.activeSegment
                                 if (activeSkip != null) skip.skip() else controls.show()
                                 true
                             }
@@ -278,7 +316,7 @@ private fun PlayerPlayback(
                                 true
                             }
                             Key.MediaPlayPause -> {
-                                if (snapshot.status == PlaybackStatus.PAUSED) runtime.play() else runtime.pause()
+                                runtime.togglePlayback()
                                 true
                             }
                             else -> false
@@ -292,22 +330,31 @@ private fun PlayerPlayback(
             contentScale = videoContentMode.contentScale,
             modifier = Modifier.fillMaxSize().alpha(if (snapshot.pipeline.videoVisible) 1f else 0f),
         )
+        SubtitleOverlay(
+            cues = snapshot.subtitleCues,
+            modifier = Modifier.fillMaxSize(),
+        )
 
         if (controlsVisible && !menuOpen) {
             PlayerControlsPanel(
                 item = item,
                 snapshot = snapshot,
                 videoContentMode = videoContentMode,
+                focusTarget = controls.focusTarget,
+                scrubTargetSeconds = controls.scrubTargetSeconds,
                 callbacks =
                     PlayerActionCallbacks(
                         onExit = exit,
-                        onTogglePlay = {
-                            if (snapshot.status == PlaybackStatus.PAUSED) runtime.play() else runtime.pause()
-                            controls.show()
-                        },
-                        onSeekBy = { seconds ->
-                            runtime.seekBy(seconds)
-                            controls.show()
+                        onTogglePlay = togglePlay,
+                        onScrub = scrub,
+                        onCommitScrub = {
+                            val target = controls.takeScrubTarget()
+                            if (target != null) {
+                                runtime.seekTo(target)
+                                controls.show(PlayerControlsFocus.TIMELINE)
+                            } else {
+                                togglePlay()
+                            }
                         },
                         onToggleVideoContentMode = {
                             videoContentMode = videoContentMode.next()
@@ -344,22 +391,23 @@ private fun PlayerPlayback(
             )
         }
 
-        val activeSkip = skip.activeSegment
         val overlayFree = !menuOpen && !snapshot.pipeline.visible
-        val skipVisible = overlayFree && !nextEpisode.view.active
+        val skipVisible = overlayFree && !nextActive
         if (activeSkip != null && skipVisible) {
             SkipSegmentButton(
                 segment = activeSkip,
                 onSkip = skip.skip,
+                focusRequester = skipFocus,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(OVERLAY_MARGIN),
             )
         }
 
-        if (nextEpisode.view.active && !menuOpen) {
-            NextEpisodeCard(
+        if (nextActive && !menuOpen) {
+            NextEpisodePrompt(
                 view = nextEpisode.view,
                 onPlayNext = nextEpisode.playNext,
                 onCancel = nextEpisode.cancel,
+                focusRequester = nextFocus,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(OVERLAY_MARGIN),
             )
         }
@@ -419,15 +467,13 @@ private fun rememberSkipSegments(
     snapshot: PlaybackSnapshot,
     runtime: PlaybackRuntime,
 ): SkipSegmentsState {
-    var segments by remember { mutableStateOf<List<SkipSegment>>(emptyList()) }
-    var dismissedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var segments by remember(item.id) { mutableStateOf<List<SkipSegment>>(emptyList()) }
+    var dismissedIds by remember(item.id) { mutableStateOf<Set<String>>(emptySet()) }
     LaunchedEffect(item.id) {
-        segments =
-            try {
-                normalizeSegments(gateway.mediaSegments(item.id))
-            } catch (_: Exception) {
-                emptyList()
-            }
+        refreshSkipSegments(
+            fetch = { gateway.mediaSegments(item.id) },
+            onSegments = { segments = it },
+        )
     }
     val positionTicks = (snapshot.positionSeconds * TICKS_PER_SECOND).toLong()
     val active = activeSegment(segments, positionTicks, dismissedIds)
@@ -456,22 +502,26 @@ private fun rememberNextEpisode(
     snapshot: PlaybackSnapshot,
     activeSegment: SkipSegment?,
     onAdvance: (PlayableItem) -> Unit,
+    onFinished: () -> Unit,
     runtime: PlaybackRuntime,
     scope: CoroutineScope,
 ): NextEpisodeUiState {
     var next by remember { mutableStateOf<PlayableItem?>(null) }
+    var lookupComplete by remember { mutableStateOf(false) }
     LaunchedEffect(item.id) {
         val seriesId = item.seriesId
-        if (item.type != "Episode" || seriesId == null) return@LaunchedEffect
-        next =
-            try {
-                selectFollowingEpisode(
-                    gateway.followingEpisodes(userId, seriesId, item.id),
-                    item.id,
-                )
-            } catch (_: Exception) {
-                null
-            }
+        if (item.type == "Episode" && seriesId != null) {
+            next =
+                try {
+                    selectFollowingEpisode(
+                        gateway.followingEpisodes(userId, seriesId, item.id),
+                        item.id,
+                    )
+                } catch (_: Exception) {
+                    null
+                }
+        }
+        lookupComplete = true
     }
     val countdown =
         remember(next) {
@@ -490,21 +540,25 @@ private fun rememberNextEpisode(
         remember(countdown) {
             mutableStateOf(NextEpisodeView(active = false, remainingSeconds = 0, nextEpisode = next))
         }
-    val outroId = activeSegment?.takeIf { it.type == SegmentType.OUTRO }?.id
+    val outroId = activeSegment?.takeIf { isFinalOutro(it, snapshot.durationSeconds) }?.id
     val ended = snapshot.status == PlaybackStatus.ENDED
-    LaunchedEffect(countdown, outroId, ended) {
-        view = countdown.update(activeSegmentOutroId = outroId, ended = ended)
+    val nearEnd = isNearEnd(snapshot.positionSeconds, snapshot.durationSeconds)
+    LaunchedEffect(countdown, outroId, ended, nearEnd) {
+        view = countdown.update(activeSegmentOutroId = outroId, ended = ended, nearEnd = nearEnd)
         while (view.active && view.remainingSeconds > 0) {
             delay(COUNTDOWN_TICK_MS)
             view = countdown.tick()
         }
+    }
+    LaunchedEffect(ended, lookupComplete, next) {
+        if (ended && lookupComplete && next == null) onFinished()
     }
     return NextEpisodeUiState(
         view = view,
         playNext = { countdown.playNext() },
         cancel = {
             countdown.cancel()
-            view = countdown.update(activeSegmentOutroId = outroId, ended = ended)
+            view = countdown.update(activeSegmentOutroId = outroId, ended = ended, nearEnd = nearEnd)
         },
     )
 }

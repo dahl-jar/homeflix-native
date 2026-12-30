@@ -8,7 +8,23 @@ class LibraryFiltersTest {
     fun `should default to top rated`() {
         val query = LibraryFilters.buildLibraryQuery(LibraryFilterSelection())
 
-        assertEquals(mapOf("sortBy" to "CommunityRating", "sortOrder" to "Descending"), query)
+        assertEquals(
+            mapOf(
+                "sortBy" to "CommunityRating,SortName,ProductionYear",
+                "sortOrder" to "Descending,Ascending,Ascending",
+            ),
+            query,
+        )
+    }
+
+    @Test
+    fun `should append tiebreakers once`() {
+        val az = LibraryFilters.sortOptions.first { it.key == "az" }
+
+        val query = LibraryFilters.buildLibraryQuery(LibraryFilterSelection(sort = az))
+
+        assertEquals("SortName,ProductionYear", query["sortBy"])
+        assertEquals("Ascending,Ascending", query["sortOrder"])
     }
 
     @Test

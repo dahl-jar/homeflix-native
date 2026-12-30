@@ -18,6 +18,7 @@ fun HomeScreen(
     onProfileSelected: () -> Unit,
     libraries: List<LibrarySummary> = emptyList(),
     onLibrarySelected: (LibrarySummary) -> Unit = {},
+    onSearchSelected: () -> Unit = {},
     cachedContent: HomeContent? = null,
     onContentLoaded: (HomeContent) -> Unit = {},
 ) {
@@ -51,6 +52,7 @@ fun HomeScreen(
                 onProfileSelected = onProfileSelected,
                 libraries = libraries,
                 onLibrarySelected = onLibrarySelected,
+                onSearchSelected = onSearchSelected,
             )
     }
 }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
@@ -22,6 +21,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.homeflix.tv.core.designsystem.HomeflixColors
 import app.homeflix.tv.core.designsystem.HomeflixDimensions
+import app.homeflix.tv.core.designsystem.TvSkeletonBlock
 
 @Composable
 internal fun HomeSkeleton() {
@@ -32,12 +32,11 @@ internal fun HomeSkeleton() {
                 .background(HomeflixColors.Background)
                 .semantics { contentDescription = "Loading Homeflix" },
     ) {
-        Box(
+        TvSkeletonBlock(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .height(HERO_BLOCK_HEIGHT)
-                    .background(HomeflixColors.Surface),
+                    .height(HERO_BLOCK_HEIGHT),
         )
         Column(
             modifier = Modifier.padding(start = HOME_HORIZONTAL_PADDING, top = RAIL_START),
@@ -54,7 +53,6 @@ internal fun HomeSkeleton() {
                 }
             }
         }
-        HomeHeader(modifier = Modifier.align(Alignment.TopStart))
     }
 }
 
@@ -64,12 +62,11 @@ private fun SkeletonBlock(
     height: Dp,
     cornerRadius: Dp,
 ) {
-    Box(
+    TvSkeletonBlock(
         modifier =
             Modifier
                 .size(width, height)
-                .clip(RoundedCornerShape(cornerRadius))
-                .background(HomeflixColors.Surface),
+                .clip(RoundedCornerShape(cornerRadius)),
     )
 }
 

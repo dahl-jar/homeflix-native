@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
@@ -24,8 +25,6 @@ import app.homeflix.tv.core.catalog.MediaItem
 import app.homeflix.tv.core.designsystem.HomeflixColors
 import app.homeflix.tv.core.designsystem.TvMediaCard
 
-private val FEATURED_CARD_WIDTH = 168.dp
-private val FEATURED_CARD_HEIGHT = 94.dp
 private val LANDSCAPE_CARD_WIDTH = 180.dp
 private val LANDSCAPE_CARD_HEIGHT = 101.dp
 private val POSTER_CARD_WIDTH = 108.dp
@@ -34,7 +33,24 @@ private val POSTER_CARD_HEIGHT = 162.dp
 internal data class HomeRailFocus(
     val firstCard: FocusRequester,
     val entry: FocusRequester,
+    val navigation: FocusRequester,
+    val profile: FocusRequester,
 )
+
+private fun cardFocusModifier(
+    index: Int,
+    railFocus: HomeRailFocus?,
+): Modifier {
+    if (railFocus == null) return Modifier
+    val shared = Modifier.focusProperties { up = railFocus.profile }
+    return if (index == 0) {
+        shared
+            .focusProperties { left = railFocus.navigation }
+            .focusRequester(railFocus.firstCard)
+    } else {
+        shared
+    }
+}
 
 @Composable
 internal fun HomeMediaRail(
@@ -42,9 +58,8 @@ internal fun HomeMediaRail(
     railFocus: HomeRailFocus?,
     onFocused: (MediaItem) -> Unit,
     onMediaSelected: (String) -> Unit,
-    featured: Boolean = false,
 ) {
-    Column {
+    Column(modifier = Modifier.height(RAIL_SLOT_HEIGHT)) {
         Text(
             text = rail.title,
             color = HomeflixColors.OnBackground,
@@ -75,15 +90,10 @@ internal fun HomeMediaRail(
                     MediaCard(
                         item = item,
                         imageUrl = HomePolicy.cardImageUrl(rail.id, item),
-                        dimensions = cardDimensions(rail.variant, featured),
+                        dimensions = cardDimensions(rail.variant),
                         onFocused = { onFocused(item) },
                         onClick = { onMediaSelected(HomePolicy.selectionId(item)) },
-                        modifier =
-                            if (index == 0 && railFocus != null) {
-                                Modifier.focusRequester(railFocus.firstCard)
-                            } else {
-                                Modifier
-                            },
+                        modifier = cardFocusModifier(index, railFocus),
                     )
                 }
             }
@@ -101,7 +111,6 @@ private fun MediaCard(
     modifier: Modifier,
 ) {
     TvMediaCard(
-        name = item.name,
         imageUrl = imageUrl,
         playedPercentage = item.playedPercentage,
         contentDescription = "${item.name} card",
@@ -120,12 +129,8 @@ private data class CardDimensions(
     val height: Dp,
 )
 
-private fun cardDimensions(
-    variant: HomeRailVariant,
-    featured: Boolean,
-): CardDimensions =
-    when {
-        featured -> CardDimensions(FEATURED_CARD_WIDTH, FEATURED_CARD_HEIGHT)
-        variant == HomeRailVariant.Landscape -> CardDimensions(LANDSCAPE_CARD_WIDTH, LANDSCAPE_CARD_HEIGHT)
-        else -> CardDimensions(POSTER_CARD_WIDTH, POSTER_CARD_HEIGHT)
+private fun cardDimensions(variant: HomeRailVariant): CardDimensions =
+    when (variant) {
+        HomeRailVariant.Landscape -> CardDimensions(LANDSCAPE_CARD_WIDTH, LANDSCAPE_CARD_HEIGHT)
+        HomeRailVariant.Poster -> CardDimensions(POSTER_CARD_WIDTH, POSTER_CARD_HEIGHT)
     }

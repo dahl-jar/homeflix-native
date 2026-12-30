@@ -1,6 +1,5 @@
 package app.homeflix.tv.feature.player
 
-const val PLAYER_SEEK_STEP_SECONDS = 10.0
 private const val SECONDS_PER_HOUR = 3_600
 private const val SECONDS_PER_MINUTE = 60
 private const val MINIMUM_STAGE_WIDTH = 64f

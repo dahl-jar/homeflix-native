@@ -43,15 +43,6 @@ class DetailScreenTest {
     }
 
     @Test
-    fun shouldShowActionButtons() {
-        setDetail(FakeDetailGateway(item = movie()))
-
-        composeRule.onNodeWithContentDescription("Trailer").assertExists()
-        composeRule.onNodeWithContentDescription("Mark Played").assertExists()
-        composeRule.onNodeWithContentDescription("Restart").assertExists()
-    }
-
-    @Test
     fun shouldFireOnRestartSelected() {
         var restartedId: String? = null
         setDetail(FakeDetailGateway(item = movie()), onRestartSelected = { restartedId = it })

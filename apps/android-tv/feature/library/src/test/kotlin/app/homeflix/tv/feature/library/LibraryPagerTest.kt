@@ -34,10 +34,44 @@ class LibraryPagerTest {
 
         assertFalse(pager.shouldLoadMore(lastVisibleIndex = 9))
     }
+
+    @Test
+    fun `should drop repeated ids`() {
+        val pager = LibraryPager()
+        pager.applyPage(MediaPage(items = mediaItems(3), totalRecordCount = 5))
+
+        pager.applyPage(MediaPage(items = mediaItems(2, from = 2), totalRecordCount = 5))
+
+        assertEquals(listOf("item-0", "item-1", "item-2", "item-3"), pager.items.map(MediaItem::id))
+    }
+
+    @Test
+    fun `should advance start index past dropped ids`() {
+        val pager = LibraryPager()
+        pager.applyPage(MediaPage(items = mediaItems(3), totalRecordCount = 5))
+
+        pager.applyPage(MediaPage(items = mediaItems(2, from = 2), totalRecordCount = 5))
+
+        assertEquals(5, pager.nextStartIndex())
+    }
+
+    @Test
+    fun `should stop on empty page`() {
+        val pager = LibraryPager()
+        pager.applyPage(MediaPage(items = mediaItems(3), totalRecordCount = 10))
+
+        pager.applyPage(MediaPage(items = emptyList(), totalRecordCount = 10))
+
+        assertFalse(pager.shouldLoadMore(lastVisibleIndex = 2))
+    }
 }
 
-private fun mediaItems(count: Int): List<MediaItem> =
-    List(count) { index ->
+private fun mediaItems(
+    count: Int,
+    from: Int = 0,
+): List<MediaItem> =
+    List(count) { offset ->
+        val index = from + offset
         MediaItem(
             id = "item-$index",
             name = "Item $index",

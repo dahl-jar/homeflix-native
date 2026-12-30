@@ -1,5 +1,7 @@
 package app.homeflix.tv.feature.player
 
+import androidx.media3.common.text.Cue
+import app.homeflix.tv.core.network.ApiException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -13,6 +15,12 @@ import kotlinx.coroutines.launch
 private const val TICKS_PER_SECOND = 10_000_000L
 private const val NO_SUBTITLE_STREAM_INDEX = -1
 private const val SOURCE_FAILED_MESSAGE = "failed"
+private const val PLAYBACK_UNAVAILABLE_MESSAGE = "Playback could not be prepared"
+private const val DELIVERY_REJECTED_REASON = "delivery_rejected"
+private const val STUCK_PLAYBACK_REASON = "ERROR_CODE_TIMEOUT"
+private const val STUCK_PLAYBACK_ERROR_TYPE = "playback"
+private const val RETRY_SAME_SOURCE_ACTION = "retry_same_source"
+private const val NEXT_SOURCE_ACTION = "next_source"
 
 data class PlaybackTrack(
     val label: String,
@@ -31,10 +39,12 @@ data class TrackCatalog(
 
 data class PlaybackSnapshot(
     val status: PlaybackStatus = PlaybackStatus.IDLE,
+    val playWhenReady: Boolean = true,
     val positionSeconds: Double = 0.0,
     val durationSeconds: Double = 0.0,
     val bufferedSeconds: Double = 0.0,
     val tracks: TrackCatalog = TrackCatalog(emptyList(), emptyList(), null, null),
+    val subtitleCues: List<Cue> = emptyList(),
     val pipeline: PipelineProgress = PipelineProgress(),
     val reason: String? = null,
 )
@@ -45,7 +55,21 @@ data class PlayerSnapshot(
     val isPaused: Boolean,
 )
 
-interface PlayerCallbacks {
+interface PlaybackDiagnosticCallbacks {
+    fun onFormatSelected(
+        trackType: String,
+        fields: Map<String, Any?>,
+    )
+
+    fun onDecoderInitialized(
+        trackType: String,
+        decoderName: String,
+    )
+
+    fun onPlaybackQuality(summary: String)
+}
+
+interface PlayerCallbacks : PlaybackDiagnosticCallbacks {
     fun onReady(durationSeconds: Double)
 
     fun onPlayingChange(isPlaying: Boolean)
@@ -57,15 +81,7 @@ interface PlayerCallbacks {
 
     fun onFirstFrame()
 
-    fun onFormatSelected(
-        trackType: String,
-        fields: Map<String, Any?>,
-    )
-
-    fun onDecoderInitialized(
-        trackType: String,
-        decoderName: String,
-    )
+    fun onSubtitleCues(cues: List<Cue>)
 
     fun onTimeUpdate(
         positionSeconds: Double,
@@ -177,24 +193,27 @@ class PlaybackRuntime(
     private var suppressPipelineEvents = false
     private var started = false
     private var firstFrameRendered = false
+    private var subtitleCueReported = false
     private var positionTracker: PlaybackPositionTracker? = null
     private var healthMonitor: PlaybackHealthMonitor? = null
     private var memoryMonitorJob: Job? = null
     private var engineState = PlaybackEngineState.IDLE
     private var bufferingStartedAtMs: Long? = null
     private val rejectedSourceIds = mutableSetOf<String>()
+    private var stuckRetriedSourceId: String? = null
 
     suspend fun start() {
         if (closed) return
         update { it.copy(status = PlaybackStatus.LOADING, reason = null) }
         try {
-            loadAccepted(negotiateNext(request.startTimeTicks, trackOverride = null))
+            loadAccepted(negotiateAvailableSource(request.startTimeTicks))
             startMemoryMonitoring()
         } catch (failure: CancellationException) {
             throw failure
         } catch (expected: Exception) {
             if (closed) return
-            failPlayback(expected.message ?: "playback failed")
+            failPlayback(PLAYBACK_UNAVAILABLE_MESSAGE)
+            logTerminalFailure("startup_failed", expected)
         }
     }
 
@@ -204,6 +223,10 @@ class PlaybackRuntime(
 
     fun pause() {
         binding?.pause()
+    }
+
+    fun togglePlayback() {
+        if (state.value.playWhenReady) pause() else play()
     }
 
     fun seekBy(seconds: Double) {
@@ -218,7 +241,7 @@ class PlaybackRuntime(
 
     suspend fun selectAudioTrack(track: PlaybackTrack) {
         val current = accepted ?: return
-        if (track.streamIndex == current.released.audioStreamIndex) return
+        if (track.streamIndex == selectedAudioIndex()) return
         if (current.released.playMethod == PlayMethod.DIRECT_PLAY) {
             binding?.selectNativeAudioTrack(track.typeOrdinal)
             updateSelectedTracks(audioStreamIndex = track.streamIndex)
@@ -242,14 +265,11 @@ class PlaybackRuntime(
         val subtitleStreamIndex = track?.streamIndex ?: NO_SUBTITLE_STREAM_INDEX
         if (subtitleStreamIndex == selectedSubtitleIndex()) return
         val nativeSwitch =
-            current.released.playMethod == PlayMethod.DIRECT_PLAY && track?.isExternal != true
+            current.videoSource.timelineMode == TimelineMode.ABSOLUTE_ITEM &&
+                !current.videoSource.hls &&
+                track?.isExternal != true
         if (nativeSwitch) {
-            binding?.selectNativeSubtitleTrack(track?.typeOrdinal)
-            updateSelectedTracks(subtitleStreamIndex = subtitleStreamIndex)
-            telemetry.log(
-                "track_override_requested",
-                mapOf("subtitleStreamIndex" to subtitleStreamIndex, "delivery" to "native"),
-            )
+            selectNativeSubtitle(track, subtitleStreamIndex)
         } else {
             overrideTracks(
                 TrackOverride(
@@ -257,7 +277,27 @@ class PlaybackRuntime(
                     audioStreamIndex = selectedAudioIndex(),
                     subtitleStreamIndex = subtitleStreamIndex,
                 ),
+                manualSubtitleChange = true,
             )
+        }
+    }
+
+    private fun selectNativeSubtitle(
+        track: PlaybackTrack?,
+        subtitleStreamIndex: Int,
+    ) {
+        try {
+            binding?.selectNativeSubtitleTrack(track?.typeOrdinal)
+            update { it.copy(subtitleCues = emptyList()) }
+            updateSelectedTracks(subtitleStreamIndex = subtitleStreamIndex)
+            telemetry.log(
+                "track_override_requested",
+                mapOf("subtitleStreamIndex" to subtitleStreamIndex, "delivery" to "native"),
+            )
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (expected: RuntimeException) {
+            handleTrackOverrideFailure(expected, manualSubtitleChange = true)
         }
     }
 
@@ -286,11 +326,26 @@ class PlaybackRuntime(
     private fun advancePipeline(event: PipelineEvent) {
         if (suppressPipelineEvents) return
         update { it.copy(pipeline = it.pipeline.transition(event)) }
+        if (event is PipelineEvent.StageProgress && event.status == StageStatus.FAILED) {
+            val progress = state.value.pipeline
+            val failureReason = checkNotNull(progress.reason)
+            val reason = progress.sourceAttempt?.let { "Source $it: $failureReason" } ?: failureReason
+            telemetry.log(
+                "source_failed",
+                mapOf(
+                    "sourceCount" to progress.sourceCount,
+                    "stage" to event.stageId,
+                    "reason" to reason,
+                    "failureReason" to failureReason,
+                ),
+            )
+        }
     }
 
     private suspend fun negotiateNext(
         resumeTicks: Long,
         trackOverride: TrackOverride?,
+        preferredSourceId: String? = null,
     ): AcceptedPlayback {
         val next =
             dependencies.negotiate(
@@ -299,7 +354,7 @@ class PlaybackRuntime(
                     userId = request.userId,
                     startTimeTicks = resumeTicks,
                     excludedSourceIds = rejectedSourceIds.toSet(),
-                    preferredMediaSourceId = request.preferredMediaSourceId,
+                    preferredMediaSourceId = preferredSourceId ?: request.preferredMediaSourceId,
                     trackOverride = trackOverride,
                     pipeline = dependencies.pipeline,
                 ),
@@ -335,16 +390,47 @@ class PlaybackRuntime(
         return next
     }
 
+    private suspend fun negotiateAvailableSource(
+        resumeTicks: Long,
+        preferredSourceId: String? = null,
+    ): AcceptedPlayback {
+        while (true) {
+            try {
+                return negotiateNext(resumeTicks, trackOverride = null, preferredSourceId = preferredSourceId)
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (rejected: RejectedPlaybackSourceException) {
+                if (!rejectedSourceIds.add(rejected.mediaSourceId)) throw NoCompatibleSourceException()
+                telemetry.log(
+                    "source_release_rejected",
+                    mapOf(
+                        "httpStatus" to rejected.httpStatus,
+                        "failureReason" to DELIVERY_REJECTED_REASON,
+                    ),
+                )
+                advancePipeline(PipelineEvent.Retry)
+                update { it.copy(status = PlaybackStatus.LOADING, reason = null) }
+            }
+        }
+    }
+
     private suspend fun loadAccepted(next: AcceptedPlayback) {
         accepted = next
         started = false
         firstFrameRendered = false
+        subtitleCueReported = false
         positionTracker = PlaybackPositionTracker(next.startSeconds)
         healthMonitor = PlaybackHealthMonitor().also { it.onLoad(dependencies.monitoring.nowMs()) }
         engineState = PlaybackEngineState.IDLE
         bufferingStartedAtMs = null
         reporter = dependencies.createReporter(sessionContext(next))
         val nextBinding = dependencies.bindPlayer(Callbacks())
+        val tracks =
+            trackCatalog(
+                mediaSource = next.mediaSource,
+                audioStreamIndex = next.released.audioStreamIndex,
+                subtitleStreamIndex = next.released.subtitleStreamIndex,
+            )
         binding = nextBinding
         update {
             it.copy(
@@ -352,12 +438,8 @@ class PlaybackRuntime(
                 reason = null,
                 positionSeconds = next.startSeconds,
                 bufferedSeconds = next.startSeconds,
-                tracks =
-                    trackCatalog(
-                        mediaSource = next.mediaSource,
-                        audioStreamIndex = next.released.audioStreamIndex,
-                        subtitleStreamIndex = next.released.subtitleStreamIndex,
-                    ),
+                subtitleCues = emptyList(),
+                tracks = tracks,
             )
         }
         advancePipeline(
@@ -368,16 +450,29 @@ class PlaybackRuntime(
                 status = StageStatus.ACTIVE,
             ),
         )
+        nextBinding.selectNativeSubtitleTrack(tracks.selectedSubtitleTrack?.typeOrdinal)
+        nativeAudioOrdinal(next.videoSource, tracks)?.let(nextBinding::selectNativeAudioTrack)
         nextBinding.load(next.videoSource, next.startSeconds)
     }
 
-    private suspend fun overrideTracks(trackOverride: TrackOverride) {
+    private fun nativeAudioOrdinal(
+        videoSource: PlayerMediaSource,
+        tracks: TrackCatalog,
+    ): Int? {
+        val selected = tracks.selectedAudioTrack ?: return null
+        val fullFile = videoSource.timelineMode == TimelineMode.ABSOLUTE_ITEM && !videoSource.hls
+        return if (fullFile) selected.typeOrdinal else 0
+    }
+
+    private suspend fun overrideTracks(
+        trackOverride: TrackOverride,
+        manualSubtitleChange: Boolean = false,
+    ) {
         if (closed || recovering) return
         val activeBinding = binding ?: return
         recovering = true
         suppressPipelineEvents = true
         try {
-            val resumeTicks = positionTicks(activeBinding)
             telemetry.log(
                 "track_override_requested",
                 mapOf(
@@ -385,25 +480,80 @@ class PlaybackRuntime(
                     "subtitleStreamIndex" to trackOverride.subtitleStreamIndex,
                 ),
             )
-            reportStopped(failed = false)
-            activeBinding.dispose()
-            binding = null
-            update { it.copy(status = PlaybackStatus.LOADING, reason = null) }
-            try {
-                loadAccepted(negotiateNext(resumeTicks, trackOverride))
-            } catch (failure: CancellationException) {
-                throw failure
-            } catch (expected: Exception) {
-                suppressPipelineEvents = false
-                val reason = expected.message ?: "track override failed"
-                advancePipeline(PipelineEvent.Failed(reason))
-                update { it.copy(status = PlaybackStatus.FAILED, reason = reason) }
-                telemetry.log("playback_failed", mapOf("reason" to "track_override_failed"))
-            }
+            val next = prepareTrackOverride(activeBinding, trackOverride, manualSubtitleChange)
+            if (next != null && !closed) commitTrackOverride(activeBinding, next)
         } finally {
             suppressPipelineEvents = false
             recovering = false
+            val pending = pendingRecoveryError
+            if (!closed && pending != null) fireAndForget { recover(pending) }
         }
+    }
+
+    private suspend fun prepareTrackOverride(
+        activeBinding: PlayerBinding,
+        trackOverride: TrackOverride,
+        manualSubtitleChange: Boolean,
+    ): AcceptedPlayback? {
+        val previousAttempt = dependencies.pipeline.currentAttempt
+        return try {
+            negotiateNext(positionTicks(activeBinding), trackOverride)
+        } catch (failure: CancellationException) {
+            dependencies.pipeline.restoreAttempt(previousAttempt)
+            throw failure
+        } catch (expected: Exception) {
+            dependencies.pipeline.restoreAttempt(previousAttempt)
+            if (!closed) handleTrackOverrideFailure(expected, manualSubtitleChange)
+            null
+        }
+    }
+
+    private suspend fun commitTrackOverride(
+        activeBinding: PlayerBinding,
+        next: AcceptedPlayback,
+    ) {
+        val resumeSeconds = positionTicks(activeBinding).toDouble() / TICKS_PER_SECOND
+        val wasPaused = activeBinding.snapshot().isPaused
+        reportStopped(failed = false)
+        if (!closed) {
+            activeBinding.dispose()
+            pendingRecoveryError = null
+            binding = null
+            try {
+                loadAccepted(next)
+                binding?.seekTo(resumeSeconds)
+                if (wasPaused) binding?.pause()
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (expected: Exception) {
+                handleTrackOverrideFailure(expected, manualSubtitleChange = false)
+            }
+        }
+    }
+
+    private fun handleTrackOverrideFailure(
+        failure: Exception,
+        manualSubtitleChange: Boolean,
+    ) {
+        if (!manualSubtitleChange) {
+            suppressPipelineEvents = false
+            failPlayback(PLAYBACK_UNAVAILABLE_MESSAGE)
+            logTerminalFailure("track_override_failed", failure)
+            return
+        }
+        binding?.selectNativeSubtitleTrack(null)
+        updateSelectedTracks(subtitleStreamIndex = NO_SUBTITLE_STREAM_INDEX)
+        update { it.copy(subtitleCues = emptyList(), reason = null) }
+        telemetry.log(
+            "subtitle_switch_failed",
+            mapOf(
+                "reason" to "manual_subtitle_change_failed",
+                "recoveryAction" to "subtitles_off",
+                "subtitleStreamIndex" to NO_SUBTITLE_STREAM_INDEX,
+                "errorType" to if (failure is ApiException) "http" else "subtitle_preparation",
+                "httpStatus" to (failure as? ApiException)?.status,
+            ),
+        )
     }
 
     private suspend fun recover(error: PlayerErrorDetails) {
@@ -427,10 +577,13 @@ class PlaybackRuntime(
 
     private suspend fun recoverNextSource(error: PlayerErrorDetails): Boolean {
         val (current, failedBinding) = activePlayback() ?: return false
-        rejectedSourceIds.add(current.released.mediaSourceId)
+        val sourceId = current.released.mediaSourceId
+        val retrySameSource = isStuckPlayback(error) && stuckRetriedSourceId != sourceId
+        if (retrySameSource) stuckRetriedSourceId = sourceId else rejectedSourceIds.add(sourceId)
         telemetry.log(
             "player_failed",
-            error.telemetry.ifEmpty { mapOf("errorMessage" to error.reason) },
+            error.telemetry.ifEmpty { mapOf("errorMessage" to error.reason) } +
+                ("recoveryAction" to if (retrySameSource) RETRY_SAME_SOURCE_ACTION else NEXT_SOURCE_ACTION),
         )
         val resumeTicks = positionTicks(failedBinding)
         advancePipeline(PipelineEvent.Failed(SOURCE_FAILED_MESSAGE))
@@ -441,22 +594,52 @@ class PlaybackRuntime(
         advancePipeline(PipelineEvent.Retry)
         val next =
             try {
-                negotiateNext(resumeTicks, trackOverride = null)
+                negotiateAvailableSource(resumeTicks, preferredSourceId = sourceId.takeIf { retrySameSource })
             } catch (failure: CancellationException) {
                 throw failure
-            } catch (_: Exception) {
-                failPlayback("no compatible playback source")
-                telemetry.log("playback_failed", mapOf("reason" to "no_compatible_source"))
+            } catch (expected: Exception) {
+                failPlayback(PLAYBACK_UNAVAILABLE_MESSAGE)
+                logTerminalFailure("no_compatible_source", expected)
                 null
             }
         val canLoad = next != null && !closed
-        if (canLoad) loadAccepted(checkNotNull(next))
-        return canLoad
+        return canLoad && loadRecoveredSource(checkNotNull(next))
     }
+
+    private suspend fun loadRecoveredSource(next: AcceptedPlayback): Boolean =
+        try {
+            loadAccepted(next)
+            true
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (expected: Exception) {
+            binding?.dispose()
+            binding = null
+            failPlayback(PLAYBACK_UNAVAILABLE_MESSAGE)
+            logTerminalFailure("source_load_failed", expected)
+            false
+        }
+
+    private fun isStuckPlayback(error: PlayerErrorDetails): Boolean =
+        error.reason == STUCK_PLAYBACK_REASON && error.telemetry["errorType"] == STUCK_PLAYBACK_ERROR_TYPE
 
     private fun failPlayback(reason: String) {
         advancePipeline(PipelineEvent.Failed(reason))
         update { it.copy(status = PlaybackStatus.FAILED, reason = reason) }
+    }
+
+    private fun logTerminalFailure(
+        reason: String,
+        failure: Exception,
+    ) {
+        telemetry.log(
+            "playback_failed",
+            mapOf(
+                "reason" to reason,
+                "errorType" to failure.javaClass.simpleName,
+                "errorMessage" to (failure as? NoCompatibleSourceException)?.message,
+            ),
+        )
     }
 
     private suspend fun reportStopped(failed: Boolean) {
@@ -589,17 +772,6 @@ class PlaybackRuntime(
             if (isPlaying) {
                 startPlaybackOnce()
                 if (started) update { it.copy(status = PlaybackStatus.PLAYING) }
-            } else if (started) {
-                update { it.copy(status = PlaybackStatus.PAUSED) }
-                val activeBinding = binding ?: return
-                val current = sessionSnapshot(activeBinding)
-                telemetry.log(
-                    "playback_paused",
-                    mapOf("videoCurrentTime" to state.value.positionSeconds),
-                )
-                reporter?.let { activeReporter ->
-                    fireAndForget { activeReporter.progress(current, force = true) }
-                }
             }
         }
 
@@ -671,6 +843,26 @@ class PlaybackRuntime(
             state: PlaybackEngineState,
             playWhenReady: Boolean,
         ) {
+            if (closed || binding == null) return
+            val wasPlayingRequested = this@PlaybackRuntime.state.value.playWhenReady
+            update {
+                it.copy(
+                    playWhenReady = playWhenReady,
+                    status = if (started && !playWhenReady) PlaybackStatus.PAUSED else it.status,
+                )
+            }
+            if (started && wasPlayingRequested && !playWhenReady) {
+                val current = sessionSnapshot(checkNotNull(binding))
+                telemetry.log(
+                    "playback_paused",
+                    mapOf(
+                        "videoCurrentTime" to this@PlaybackRuntime.state.value.positionSeconds,
+                    ),
+                )
+                reporter?.let { activeReporter ->
+                    fireAndForget { activeReporter.progress(current, force = true) }
+                }
+            }
             engineState = state
             trackBuffering(state, playWhenReady)
             healthMonitor?.onState(state, playWhenReady, dependencies.monitoring.nowMs())
@@ -709,11 +901,39 @@ class PlaybackRuntime(
             telemetry.log("first_frame_rendered")
         }
 
+        override fun onSubtitleCues(cues: List<Cue>) {
+            if (closed) return
+            update { it.copy(subtitleCues = cues) }
+            if (cues.isNotEmpty() && !subtitleCueReported) {
+                subtitleCueReported = true
+                telemetry.log(
+                    "subtitle_cues_observed",
+                    mapOf(
+                        "subtitleCueCount" to cues.size,
+                        "videoCurrentTime" to state.value.positionSeconds,
+                    ),
+                )
+            }
+        }
+
         override fun onFormatSelected(
             trackType: String,
             fields: Map<String, Any?>,
         ) {
             telemetry.log("${trackType}_format_selected", fields)
+        }
+
+        override fun onPlaybackQuality(summary: String) {
+            val current = state.value
+            telemetry.log(
+                "playback_quality_sample",
+                mapOf(
+                    "reasoning" to summary,
+                    "videoCurrentTime" to current.positionSeconds,
+                    "bufferedEnd" to current.bufferedSeconds,
+                    "videoPaused" to !current.playWhenReady,
+                ),
+            )
         }
 
         override fun onDecoderInitialized(

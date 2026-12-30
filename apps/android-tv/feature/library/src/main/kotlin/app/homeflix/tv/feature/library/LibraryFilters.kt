@@ -68,8 +68,9 @@ object LibraryFilters {
 
     fun buildLibraryQuery(selection: LibraryFilterSelection): Map<String, String> =
         buildMap {
-            put("sortBy", selection.sort.sortBy)
-            put("sortOrder", selection.sort.sortOrder)
+            val (sortBy, sortOrder) = stableSort(selection.sort)
+            put("sortBy", sortBy)
+            put("sortOrder", sortOrder)
             selection.genre?.let { genre -> put("genres", genre) }
             selection.decade?.let { decade ->
                 val years = List(YEARS_PER_DECADE) { offset -> decade.start + offset }
@@ -78,4 +79,15 @@ object LibraryFilters {
             selection.rating?.let { rating -> put("minCommunityRating", rating.minCommunityRating.toString()) }
             selection.status?.let { status -> put("isPlayed", status.isPlayed.toString()) }
         }
+
+    private fun stableSort(sort: SortOption): Pair<String, String> {
+        val tiebreakers = SORT_TIEBREAKERS.filterNot { field -> field == sort.sortBy }
+        val fields = listOf(sort.sortBy) + tiebreakers
+        val orders = listOf(sort.sortOrder) + tiebreakers.map { TIEBREAKER_ORDER }
+        return fields.joinToString(SORT_SEPARATOR) to orders.joinToString(SORT_SEPARATOR)
+    }
+
+    private val SORT_TIEBREAKERS = listOf("SortName", "ProductionYear")
+    private const val TIEBREAKER_ORDER = "Ascending"
+    private const val SORT_SEPARATOR = ","
 }

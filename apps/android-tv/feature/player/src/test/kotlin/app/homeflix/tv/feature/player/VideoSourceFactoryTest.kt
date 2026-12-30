@@ -50,6 +50,25 @@ class VideoSourceFactoryTest {
     }
 
     @Test
+    fun `should use absolute timeline for static direct stream`() {
+        val source =
+            videoSource(
+                baseUrl = "http://server.test:8096",
+                playback =
+                    releasedPlayback(
+                        playMethod = PlayMethod.DIRECT_STREAM,
+                        transcodingUrl = "/videos/item-1/stream.mkv?Static=true&DeviceId=x",
+                    ),
+            )
+        val timeline = source.timeline(itemStartSeconds = 415.192)
+
+        assertFalse(source.hls)
+        assertEquals(TimelineMode.ABSOLUTE_ITEM, source.timelineMode)
+        assertEquals(415.192, timeline.playerPositionSeconds(415.192))
+        assertEquals(0.0, timeline.itemPositionSeconds(0.0))
+    }
+
+    @Test
     fun `should map preseeked progressive time to canonical item time`() {
         val source =
             videoSource(

@@ -242,6 +242,7 @@ private fun kotlinx.serialization.json.JsonObjectBuilder.putPlaybackBase(
     put("EnableTranscoding", policy.enableTranscoding)
     put("AllowVideoStreamCopy", policy.allowVideoStreamCopy)
     put("AllowAudioStreamCopy", policy.allowAudioStreamCopy)
+    put("SupportsNativeAudioTrackSelection", true)
 }
 
 private fun sessionPayload(

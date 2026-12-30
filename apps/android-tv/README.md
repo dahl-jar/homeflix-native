@@ -32,7 +32,7 @@ Libraries support sorting and filters for genre, decade, rating, and watch statu
 
 ### Details
 
-Details include metadata, playback actions, seasons, episodes, trailers, and watch-state controls.
+Details include metadata, playback actions, seasons, and episodes.
 
 <p align="center">
   <img src="docs/images/detail.png" width="92%" alt="Android TV series details">

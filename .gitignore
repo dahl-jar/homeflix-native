@@ -18,3 +18,7 @@ dist/
 /apps/android-tv/.gradle/
 /apps/android-tv/.kotlin/
 /apps/android-tv/**/build/
+/apps/android-tv/**/bin/
+/apps/android-tv/**/.project
+/apps/android-tv/**/.classpath
+/apps/android-tv/**/.settings/

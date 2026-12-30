@@ -32,6 +32,7 @@ fun ProfileScreen(
     onLibrarySelected: (LibrarySummary) -> Unit,
     onSwitchProfile: () -> Unit,
     onChangeServer: () -> Unit = {},
+    onSearchSelected: () -> Unit = {},
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     val contentFocusRequester = remember { FocusRequester() }
@@ -70,7 +71,7 @@ fun ProfileScreen(
             profile = profile,
             entries = libraryNavEntries(libraries),
             contentFocusRequester = contentFocusRequester,
-            onEntrySelected = libraryNavRouter(libraries, onHomeSelected, onLibrarySelected),
+            onEntrySelected = libraryNavRouter(libraries, onHomeSelected, onLibrarySelected, onSearchSelected),
             onProfileSelected = {},
             modifier = Modifier.align(Alignment.TopStart),
         )

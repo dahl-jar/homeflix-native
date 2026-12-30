@@ -6,26 +6,26 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Text
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
 import kotlin.math.roundToInt
 
 @Composable
 fun TvMediaCard(
-    name: String,
     imageUrl: String?,
     playedPercentage: Float?,
     contentDescription: String,
@@ -38,29 +38,6 @@ fun TvMediaCard(
         modifier = modifier,
     ) {
         TvCardImage(imageUrl)
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            CARD_GRADIENT_STOP to Color.Transparent,
-                            1f to Color.Black.copy(alpha = CARD_SCRIM_ALPHA),
-                        ),
-                    ),
-        )
-        Text(
-            text = name,
-            color = Color.White,
-            fontSize = CARD_NAME_FONT_SIZE,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier =
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(horizontal = CARD_NAME_HORIZONTAL_PADDING, vertical = CARD_NAME_VERTICAL_PADDING),
-        )
         playedPercentage?.let { percentage ->
             TvWatchedProgress(
                 percentage = percentage,
@@ -75,15 +52,42 @@ fun TvCardImage(imageUrl: String?) {
     if (imageUrl == null) {
         TvCardImageFallback()
     } else {
-        SubcomposeAsyncImage(
-            model = imageUrl,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            loading = { TvCardImageFallback() },
-            error = { TvCardImageFallback() },
-            modifier = Modifier.fillMaxSize(),
-        )
+        val context = LocalPlatformContext.current
+        val request =
+            remember(context, imageUrl) {
+                ImageRequest
+                    .Builder(context)
+                    .data(imageUrl)
+                    .build()
+            }
+        var state by remember(imageUrl) { mutableStateOf(TvCardImageState.Loading) }
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            when (state) {
+                TvCardImageState.Loading -> TvSkeletonBlock(Modifier.fillMaxSize())
+                TvCardImageState.Error -> TvCardImageFallback()
+                TvCardImageState.Success -> Unit
+            }
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                onLoading = { state = TvCardImageState.Loading },
+                onSuccess = { state = TvCardImageState.Success },
+                onError = { state = TvCardImageState.Error },
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = if (state == TvCardImageState.Success) 1f else 0f },
+            )
+        }
     }
+}
+
+private enum class TvCardImageState {
+    Loading,
+    Success,
+    Error,
 }
 
 @Composable
@@ -92,11 +96,7 @@ private fun TvCardImageFallback() {
         modifier =
             Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.linearGradient(
-                        listOf(HomeflixColors.AvatarStart, HomeflixColors.AvatarEnd),
-                    ),
-                ),
+                .background(HomeflixColors.Surface),
     )
 }
 
@@ -123,11 +123,6 @@ private fun TvWatchedProgress(
     }
 }
 
-private const val CARD_GRADIENT_STOP = 0.48f
-private const val CARD_SCRIM_ALPHA = 0.8f
 private const val PERCENT_MAX = 100f
 private const val PROGRESS_TRACK_ALPHA = 0.32f
 private val PROGRESS_TRACK_HEIGHT = 3.dp
-private val CARD_NAME_FONT_SIZE = 11.sp
-private val CARD_NAME_HORIZONTAL_PADDING = 9.dp
-private val CARD_NAME_VERTICAL_PADDING = 8.dp

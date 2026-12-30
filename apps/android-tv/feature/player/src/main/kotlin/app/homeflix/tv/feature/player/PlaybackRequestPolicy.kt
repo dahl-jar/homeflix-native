@@ -11,7 +11,7 @@ data class PlaybackRequestPolicy(
 fun androidTvPlaybackPolicy(mediaSource: MediaSourceDto? = null): PlaybackRequestPolicy =
     PlaybackRequestPolicy(
         enableDirectPlay = mediaSource == null || mediaSource.isRemote == false && mediaSource.supportsDirectPlay,
-        enableDirectStream = false,
+        enableDirectStream = mediaSource?.supportsDirectStream == true,
         enableTranscoding = true,
         allowVideoStreamCopy = true,
         allowAudioStreamCopy = true,

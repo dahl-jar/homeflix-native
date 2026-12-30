@@ -91,14 +91,16 @@ private fun SubtitleRows(
     onSelect: (PlaybackTrack?) -> Unit,
     initialFocus: FocusRequester,
 ) {
+    val visibleTracks = tracks.subtitleTracks.filter { hasKnownTrackLabel(it.label) }
     val offSelected = tracks.selectedSubtitleTrack == null
+    val focusOff = tracks.selectedSubtitleTrack !in visibleTracks
     TrackRow(
         label = "Off",
         selected = offSelected,
         onClick = { onSelect(null) },
-        modifier = if (offSelected) Modifier.focusRequester(initialFocus) else Modifier,
+        modifier = if (focusOff) Modifier.focusRequester(initialFocus) else Modifier,
     )
-    tracks.subtitleTracks.forEach { track ->
+    visibleTracks.forEach { track ->
         val selected = track == tracks.selectedSubtitleTrack
         TrackRow(
             label = track.label,

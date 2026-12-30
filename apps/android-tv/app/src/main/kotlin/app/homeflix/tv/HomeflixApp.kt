@@ -18,6 +18,7 @@ import app.homeflix.tv.feature.auth.ServerSetupScreen
 import app.homeflix.tv.feature.detail.DetailGateway
 import app.homeflix.tv.feature.home.HomeGateway
 import app.homeflix.tv.feature.library.LibraryGateway
+import app.homeflix.tv.feature.search.SearchGateway
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -29,6 +30,7 @@ fun HomeflixApp(
     homeGateway: HomeGateway? = null,
     libraryGateway: LibraryGateway? = null,
     detailGateway: DetailGateway? = null,
+    searchGateway: SearchGateway? = null,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     val context = LocalContext.current.applicationContext
@@ -84,6 +86,7 @@ fun HomeflixApp(
                     homeGateway = homeGateway,
                     libraryGateway = libraryGateway,
                     detailGateway = detailGateway,
+                    searchGateway = searchGateway,
                     ioDispatcher = ioDispatcher,
                     onChangeServer = { state = BootstrapState.NeedsServer(current.runtime.server) },
                 )

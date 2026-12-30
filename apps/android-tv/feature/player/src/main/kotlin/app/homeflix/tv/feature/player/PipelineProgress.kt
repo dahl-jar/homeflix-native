@@ -23,6 +23,7 @@ data class PipelineProgress(
     val sourceAttempt: Int? = null,
     val visible: Boolean = true,
     val videoVisible: Boolean = false,
+    val terminal: Boolean = false,
     val reason: String? = null,
     val sourceCount: Int? = null,
     val stages: List<PipelineStage> = emptyList(),
@@ -70,6 +71,7 @@ fun PipelineProgress.transition(event: PipelineEvent): PipelineProgress =
             copy(
                 visible = false,
                 videoVisible = true,
+                terminal = false,
                 stages = stages.map { it.copy(status = StageStatus.COMPLETE) },
             )
         PipelineEvent.Retry ->
@@ -98,6 +100,7 @@ private fun PipelineProgress.applyStageProgress(event: PipelineEvent.StageProgre
     return copy(
         sourceAttempt = event.sourceAttempt?.let { sourceOffset + it } ?: sourceAttempt,
         sourceCount = event.sourceCount ?: sourceCount,
+        terminal = false,
         reason =
             if (event.status == StageStatus.FAILED) {
                 event.reason ?: DEFAULT_SOURCE_FAILURE_REASON
@@ -121,6 +124,7 @@ private fun PipelineProgress.failPlayback(event: PipelineEvent.Failed): Pipeline
     return copy(
         visible = true,
         videoVisible = false,
+        terminal = true,
         reason = event.reason ?: DEFAULT_PLAYBACK_FAILURE_REASON,
         stages = failedStages,
     )

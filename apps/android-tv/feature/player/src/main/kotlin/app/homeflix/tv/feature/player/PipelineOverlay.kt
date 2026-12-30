@@ -193,7 +193,7 @@ private fun OverlayStatusColumn(
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         CrossfadeText(
             value = progressMessage(progress),
-            color = if (progress.reason != null) HomeflixColors.Error else HomeflixColors.OnBackground,
+            color = if (progress.terminal) HomeflixColors.Error else HomeflixColors.OnBackground,
             fontSize = MESSAGE_FONT_SIZE,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(top = MESSAGE_TOP_SPACING),

@@ -54,6 +54,8 @@ fun PlayerMediaSource.timeline(itemStartSeconds: Double): PlaybackTimeline =
     PlaybackTimeline(mode = timelineMode, originSeconds = itemStartSeconds)
 
 private val HLS_URL_PATTERN = Regex("""\.m3u8($|\?)""", RegexOption.IGNORE_CASE)
+private val STATIC_STREAM_URL_PATTERN =
+    Regex("""(?:[?&])Static=true(?:&|$)""", RegexOption.IGNORE_CASE)
 
 fun playbackMethod(source: MediaSourceDto): PlayMethod? =
     when {
@@ -90,9 +92,11 @@ fun videoSource(
     val absolute =
         if (transcodingUrl.startsWith("http")) transcodingUrl else "$normalizedBase$transcodingUrl"
     val hls = HLS_URL_PATTERN.containsMatchIn(absolute) || playback.transcodingSubProtocol == "hls"
+    val staticStream = STATIC_STREAM_URL_PATTERN.containsMatchIn(absolute)
     return PlayerMediaSource(
         url = absolute,
         hls = hls,
-        timelineMode = if (hls) TimelineMode.ABSOLUTE_ITEM else TimelineMode.SERVER_PRESEEKED,
+        timelineMode =
+            if (hls || staticStream) TimelineMode.ABSOLUTE_ITEM else TimelineMode.SERVER_PRESEEKED,
     )
 }

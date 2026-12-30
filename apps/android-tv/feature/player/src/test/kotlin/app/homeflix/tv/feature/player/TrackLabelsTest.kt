@@ -2,8 +2,21 @@ package app.homeflix.tv.feature.player
 
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 
 class TrackLabelsTest {
+    @ParameterizedTest
+    @CsvSource("Unknown,false", "Unknown · SDH,false", "English,true")
+    fun `should identify known track labels`(
+        label: String,
+        expected: Boolean,
+    ) {
+        val known = hasKnownTrackLabel(label)
+
+        assertEquals(expected, known)
+    }
+
     @Test
     fun `should label audio with language and layout`() {
         val labels =
@@ -11,11 +24,12 @@ class TrackLabelsTest {
                 listOf(
                     stream(language = "eng", channels = 6),
                     stream(language = "nor", channels = 2),
+                    stream(language = "jpn", channels = 8),
                 ),
                 TrackKind.AUDIO,
             )
 
-        assertEquals(listOf("English · 5.1", "Norwegian · Stereo"), labels)
+        assertEquals(listOf("English · 5.1", "Norwegian · Stereo", "Japanese · 7.1"), labels)
     }
 
     @Test

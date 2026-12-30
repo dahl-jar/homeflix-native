@@ -1,10 +1,19 @@
 package app.homeflix.tv.feature.player
 
+import app.homeflix.tv.core.network.ApiException
 import kotlinx.serialization.json.JsonObject
 
 private const val TICKS_PER_SECOND = 10_000_000L
+private const val HTTP_CONFLICT = 409
+private const val DELIVERY_REJECTED_REASON = "delivery_rejected"
 
 class NoCompatibleSourceException : Exception("no compatible playback source")
+
+class RejectedPlaybackSourceException(
+    val mediaSourceId: String,
+    val httpStatus: Int,
+    cause: Throwable? = null,
+) : Exception("playback source delivery rejected", cause)
 
 data class NegotiationRequest(
     val item: PlayableItem,
@@ -62,12 +71,34 @@ class PlaybackNegotiator(
     ): AcceptedPlayback {
         val attempt = request.pipeline.startAttempt()
         onEvent(PipelineEvent.ResolutionStarted)
-        val resolution = resolveWithProgress(request, attempt, onEvent)
-        val selected = request.pipeline.selectAttemptSource(resolution.mediaSource.id)
+        val initialResolution = resolveWithProgress(request, attempt, onEvent)
+        val audioOverride =
+            if (request.trackOverride == null) compatibleAudioOverride(initialResolution, deviceProfile) else null
+        val resolution =
+            if (audioOverride == null) {
+                initialResolution
+            } else {
+                resolveAttempt(request.copy(trackOverride = audioOverride), attempt).also {
+                    check(
+                        it.mediaSource.id == initialResolution.mediaSource.id,
+                    ) { "audio override changed playback source" }
+                }
+            }
+        val selected =
+            request.pipeline.selectAttemptSource(
+                mediaSourceId = resolution.mediaSource.id,
+                sourceName = resolution.mediaSource.name,
+            )
         onEvent(PipelineEvent.ResolutionCompleted(sourceCount = resolution.sourceCount))
 
         onEvent(streamStage(StageStatus.ACTIVE))
-        val released = release(request, selected, resolution)
+        val released =
+            try {
+                release(request, selected, resolution)
+            } catch (failure: RejectedPlaybackSourceException) {
+                onEvent(streamStage(StageStatus.FAILED, reason = DELIVERY_REJECTED_REASON))
+                throw failure
+            }
         onEvent(streamStage(StageStatus.COMPLETE))
         onEvent(PipelineEvent.ReleaseCompleted)
 
@@ -95,25 +126,32 @@ class PlaybackNegotiator(
                 attemptId = attempt.attemptId,
                 onEvent = onEvent,
             )
+        return try {
+            resolveAttempt(request, attempt)
+        } finally {
+            watcher.stop()
+        }
+    }
+
+    private suspend fun resolveAttempt(
+        request: NegotiationRequest,
+        attempt: PlaybackAttempt,
+    ): PlaybackResolution {
         val playbackInfo =
-            try {
-                gateway.resolveAttempt(
-                    ResolveRequest(
-                        itemId = request.item.id,
-                        userId = request.userId,
-                        startTimeTicks = request.startTimeTicks,
-                        deviceProfile = deviceProfile,
-                        pipelineId = request.pipeline.pipelineId,
-                        attemptId = attempt.attemptId,
-                        rejectedSourceIds = request.excludedSourceIds,
-                        preferredMediaSourceId = request.trackOverride?.mediaSourceId ?: request.preferredMediaSourceId,
-                        trackOverride = request.trackOverride,
-                        policy = androidTvPlaybackPolicy(),
-                    ),
-                )
-            } finally {
-                watcher.stop()
-            }
+            gateway.resolveAttempt(
+                ResolveRequest(
+                    itemId = request.item.id,
+                    userId = request.userId,
+                    startTimeTicks = request.startTimeTicks,
+                    deviceProfile = deviceProfile,
+                    pipelineId = request.pipeline.pipelineId,
+                    attemptId = attempt.attemptId,
+                    rejectedSourceIds = request.excludedSourceIds,
+                    preferredMediaSourceId = request.trackOverride?.mediaSourceId ?: request.preferredMediaSourceId,
+                    trackOverride = request.trackOverride,
+                    policy = androidTvPlaybackPolicy(),
+                ),
+            )
         if (playbackInfo.errorCode != null || playbackInfo.mediaSources.isEmpty()) {
             throw NoCompatibleSourceException()
         }
@@ -151,22 +189,31 @@ class PlaybackNegotiator(
         resolution: PlaybackResolution,
     ): ReleasedPlayback {
         val playbackInfo =
-            gateway.releaseSource(
-                ReleaseRequest(
-                    itemId = request.item.id,
-                    userId = request.userId,
-                    startTimeTicks = request.startTimeTicks,
-                    deviceProfile = deviceProfile,
-                    pipelineId = request.pipeline.pipelineId,
-                    attemptId = attempt.attemptId,
+            try {
+                gateway.releaseSource(
+                    ReleaseRequest(
+                        itemId = request.item.id,
+                        userId = request.userId,
+                        startTimeTicks = request.startTimeTicks,
+                        deviceProfile = deviceProfile,
+                        pipelineId = request.pipeline.pipelineId,
+                        attemptId = attempt.attemptId,
+                        mediaSourceId = resolution.mediaSource.id,
+                        pipelineHandle = resolution.pipelineHandle,
+                        pipelineDecision = resolution.pipelineDecision,
+                        audioStreamIndex = resolution.audioStreamIndex,
+                        subtitleStreamIndex = resolution.subtitleStreamIndex,
+                        policy = androidTvPlaybackPolicy(resolution.mediaSource),
+                    ),
+                )
+            } catch (failure: ApiException) {
+                if (failure.status != HTTP_CONFLICT) throw failure
+                throw RejectedPlaybackSourceException(
                     mediaSourceId = resolution.mediaSource.id,
-                    pipelineHandle = resolution.pipelineHandle,
-                    pipelineDecision = resolution.pipelineDecision,
-                    audioStreamIndex = resolution.audioStreamIndex,
-                    subtitleStreamIndex = resolution.subtitleStreamIndex,
-                    policy = androidTvPlaybackPolicy(resolution.mediaSource),
-                ),
-            )
+                    httpStatus = failure.status,
+                    cause = failure,
+                )
+            }
         val mediaSource =
             playbackInfo.mediaSources.find { it.id == resolution.mediaSource.id }
                 ?: resolution.mediaSource
@@ -190,12 +237,16 @@ class PlaybackNegotiator(
         )
     }
 
-    private fun streamStage(status: StageStatus): PipelineEvent.StageProgress =
+    private fun streamStage(
+        status: StageStatus,
+        reason: String? = null,
+    ): PipelineEvent.StageProgress =
         PipelineEvent.StageProgress(
             stageId = STREAM_STAGE_ID,
             label = STREAM_STAGE_LABEL,
             order = STREAM_STAGE_ORDER,
             status = status,
+            reason = reason,
         )
 
     private companion object {

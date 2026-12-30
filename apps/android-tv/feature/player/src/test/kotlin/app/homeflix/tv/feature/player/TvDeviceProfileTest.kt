@@ -186,6 +186,53 @@ class TvDeviceProfileTest {
         )
     }
 
+    @Test
+    fun `should use the highest decoder bitrate regardless of order`() {
+        val decoders =
+            listOf(decoder("h264").copy(maxBitrate = 12_000_000), decoder("hevc").copy(maxBitrate = 48_000_000))
+
+        for (ordered in listOf(decoders, decoders.reversed())) {
+            val profile = tvDeviceProfile(sdrCapabilities().copy(videoDecoders = ordered))
+            assertEquals("48000000", profile.getValue("MaxStreamingBitrate").jsonPrimitive.content)
+            assertEquals("48000000", profile.getValue("MaxStaticBitrate").jsonPrimitive.content)
+        }
+    }
+
+    @Test
+    fun `should use fallback bitrate without decoders`() {
+        val profile = tvDeviceProfile(sdrCapabilities().copy(videoDecoders = emptyList()))
+
+        assertEquals("10000000", profile.getValue("MaxStreamingBitrate").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `should advertise dolby vision hdr10 plus fallback for profile eight`() {
+        val capabilities =
+            sdrCapabilities().copy(
+                displayDolbyVision = true,
+                displayHdr10Plus = true,
+                dolbyVisionProfiles = setOf(8),
+            )
+
+        val ranges = hevcRangeTypes(tvDeviceProfile(capabilities))
+
+        assertEquals(setOf("SDR", "HDR10Plus", "DOVIWithSDR", "DOVIWithHDR10Plus"), ranges)
+    }
+
+    @Test
+    fun `should advertise enhanced dolby vision fallback for profile seven`() {
+        val capabilities =
+            sdrCapabilities().copy(
+                displayDolbyVision = true,
+                displayHdr10Plus = true,
+                dolbyVisionProfiles = setOf(7),
+            )
+
+        val ranges = hevcRangeTypes(tvDeviceProfile(capabilities))
+
+        assertEquals(setOf("SDR", "HDR10Plus", "DOVIWithSDR", "DOVIWithEL", "DOVIWithELHDR10Plus"), ranges)
+    }
+
     private fun sdrCapabilities(): TvMediaCapabilities =
         TvMediaCapabilities(
             videoDecoders =

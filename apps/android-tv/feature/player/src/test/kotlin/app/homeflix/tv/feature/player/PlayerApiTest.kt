@@ -2,6 +2,7 @@ package app.homeflix.tv.feature.player
 
 import app.homeflix.tv.core.network.JsonApiClient
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.Test
 private const val PLAYBACK_INFO_RESPONSE = """
 {
   "PlaySessionId": "session-1",
+  "ServerId": "server-one",
   "MediaSources": [{
     "Id": "source-1",
     "Name": "Remux",
@@ -69,6 +71,7 @@ class PlayerApiTest {
             assertEquals("user-1", body.getValue("UserId").jsonPrimitive.content)
             assertEquals("true", body.getValue("PlaybackPipelineResolve").jsonPrimitive.content)
             assertEquals("false", body.getValue("EnableDirectStream").jsonPrimitive.content)
+            assertEquals("true", body.getValue("SupportsNativeAudioTrackSelection").jsonPrimitive.content)
             assertEquals("native-abc", body.getValue("PlaybackPipelineId").jsonPrimitive.content)
             assertEquals("native-abc-a1", body.getValue("PlaybackAttemptId").jsonPrimitive.content)
             assertEquals(
@@ -124,6 +127,14 @@ class PlayerApiTest {
                     pipelineDecision = "direct-play",
                     audioStreamIndex = 1,
                     subtitleStreamIndex = -1,
+                    policy =
+                        PlaybackRequestPolicy(
+                            enableDirectPlay = false,
+                            enableDirectStream = true,
+                            enableTranscoding = true,
+                            allowVideoStreamCopy = true,
+                            allowAudioStreamCopy = true,
+                        ),
                 ),
             )
 
@@ -132,6 +143,9 @@ class PlayerApiTest {
             assertEquals("handle-1", body.getValue("PlaybackPipelineHandle").jsonPrimitive.content)
             assertEquals("direct-play", body.getValue("PlaybackPipelineDecision").jsonPrimitive.content)
             assertEquals("source-1", body.getValue("MediaSourceId").jsonPrimitive.content)
+            assertEquals("false", body.getValue("EnableDirectPlay").jsonPrimitive.content)
+            assertEquals("true", body.getValue("EnableDirectStream").jsonPrimitive.content)
+            assertEquals("true", body.getValue("SupportsNativeAudioTrackSelection").jsonPrimitive.content)
         }
 
     @Test
@@ -169,12 +183,29 @@ class PlayerApiTest {
             api.reportStart(context, SessionSnapshot(positionTicks = 100, isPaused = false))
             assertEquals("/Sessions/Playing", client.lastPath)
 
+            api.reportProgress(context, SessionSnapshot(positionTicks = 500, isPaused = true))
+            assertEquals("/Sessions/Playing/Progress", client.lastPath)
+            val progress = Json.parseToJsonElement(client.lastBody.orEmpty()).jsonObject
+            assertEquals("500", progress.getValue("PositionTicks").jsonPrimitive.content)
+            assertEquals("true", progress.getValue("IsPaused").jsonPrimitive.content)
+
             api.reportStop(context, SessionSnapshot(positionTicks = 900, isPaused = true, failed = true))
             assertEquals("/Sessions/Playing/Stopped", client.lastPath)
             val stop = Json.parseToJsonElement(client.lastBody.orEmpty()).jsonObject
             assertEquals("DirectPlay", stop.getValue("PlayMethod").jsonPrimitive.content)
             assertEquals("900", stop.getValue("PositionTicks").jsonPrimitive.content)
             assertEquals("true", stop.getValue("Failed").jsonPrimitive.content)
+        }
+
+    @Test
+    fun `should send pipeline telemetry`() =
+        runTest {
+            val payload = buildJsonObject { put("event", "player_failed") }
+
+            api.logPipelineEvent(payload)
+
+            assertEquals("/ClientLog/PlaybackPipeline", client.lastPath)
+            assertEquals(payload.toString(), client.lastBody)
         }
 
     @Test
@@ -283,6 +314,7 @@ private class RecordingJsonApiClient : JsonApiClient {
     ): String {
         lastPath = path
         lastQuery = query
+        yield()
         return response
     }
 
@@ -292,6 +324,7 @@ private class RecordingJsonApiClient : JsonApiClient {
     ): String {
         lastPath = path
         lastBody = body
+        yield()
         return response
     }
 }

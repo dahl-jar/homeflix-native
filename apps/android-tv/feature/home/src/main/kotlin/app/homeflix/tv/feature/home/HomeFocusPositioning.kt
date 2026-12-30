@@ -11,7 +11,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import app.homeflix.tv.core.designsystem.TvFocusStyle
 
 private fun focusScrollSpec(): AnimationSpec<Float> =
@@ -19,28 +18,6 @@ private fun focusScrollSpec(): AnimationSpec<Float> =
         TvFocusStyle.FOCUS_MOTION_MILLIS,
         easing = FastOutSlowInEasing,
     )
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-internal fun HomeVerticalFocusPositioning(content: @Composable () -> Unit) {
-    val titleAllowancePx = with(LocalDensity.current) { RAIL_TITLE_ALLOWANCE.toPx() }
-    val focusPositioning =
-        remember(titleAllowancePx) {
-            object : BringIntoViewSpec {
-                override val scrollAnimationSpec: AnimationSpec<Float> = focusScrollSpec()
-
-                override fun calculateScrollDistance(
-                    offset: Float,
-                    size: Float,
-                    containerSize: Float,
-                ): Float = offset - titleAllowancePx
-            }
-        }
-
-    CompositionLocalProvider(LocalBringIntoViewSpec provides focusPositioning, content = content)
-}
-
-private val RAIL_TITLE_ALLOWANCE = 40.dp
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import app.homeflix.tv.core.catalog.LibrarySummary
 import app.homeflix.tv.core.designsystem.HomeflixColors
 import app.homeflix.tv.core.designsystem.TV_NAV_HOME_ENTRY_ID
+import app.homeflix.tv.core.designsystem.TV_NAV_SEARCH_ENTRY_ID
 import app.homeflix.tv.core.designsystem.TvNavProfile
 import app.homeflix.tv.core.designsystem.TvNavigationRail
 import app.homeflix.tv.core.designsystem.libraryNavEntries
@@ -41,6 +42,7 @@ fun LibraryScreen(
     onLibrarySelected: (LibrarySummary) -> Unit,
     onMediaSelected: (String) -> Unit,
     onProfileSelected: () -> Unit,
+    onSearchSelected: () -> Unit = {},
 ) {
     var selection by remember(library.id) { mutableStateOf(LibraryFilterSelection()) }
     var options by remember(library.id) { mutableStateOf(LibraryFilterOptions(emptyList(), emptyList())) }
@@ -96,6 +98,7 @@ fun LibraryScreen(
         onHomeSelected = onHomeSelected,
         onLibrarySelected = onLibrarySelected,
         onProfileSelected = onProfileSelected,
+        onSearchSelected = onSearchSelected,
     )
 }
 
@@ -119,6 +122,7 @@ private fun LibraryScaffold(
     onHomeSelected: () -> Unit,
     onLibrarySelected: (LibrarySummary) -> Unit,
     onProfileSelected: () -> Unit,
+    onSearchSelected: () -> Unit,
 ) {
     Box(
         modifier =
@@ -149,6 +153,7 @@ private fun LibraryScaffold(
             onHomeSelected = onHomeSelected,
             onLibrarySelected = onLibrarySelected,
             onProfileSelected = onProfileSelected,
+            onSearchSelected = onSearchSelected,
             modifier = Modifier.align(Alignment.TopStart),
         )
         activePicker?.let { kind ->
@@ -199,6 +204,7 @@ private fun LibraryRail(
     onHomeSelected: () -> Unit,
     onLibrarySelected: (LibrarySummary) -> Unit,
     onProfileSelected: () -> Unit,
+    onSearchSelected: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     TvNavigationRail(
@@ -207,6 +213,7 @@ private fun LibraryRail(
         contentFocusRequester = contentFocusRequester,
         onEntrySelected = { entryId ->
             when {
+                entryId == TV_NAV_SEARCH_ENTRY_ID -> onSearchSelected()
                 entryId == TV_NAV_HOME_ENTRY_ID -> onHomeSelected()
                 entryId != selectedId ->
                     libraries.firstOrNull { candidate -> candidate.id == entryId }?.let(onLibrarySelected)

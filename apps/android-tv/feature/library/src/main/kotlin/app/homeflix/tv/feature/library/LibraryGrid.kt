@@ -52,7 +52,6 @@ private fun LibraryCard(
     onClick: () -> Unit,
 ) {
     TvMediaCard(
-        name = item.name,
         imageUrl = item.primaryImageUrl ?: item.backdropImageUrl,
         playedPercentage = item.playedPercentage,
         contentDescription = "${item.name} card",

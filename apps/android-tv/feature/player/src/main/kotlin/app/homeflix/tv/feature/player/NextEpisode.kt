@@ -17,6 +17,7 @@ data class NextEpisodeView(
     val active: Boolean,
     val remainingSeconds: Int,
     val nextEpisode: PlayableItem?,
+    val totalSeconds: Int = COUNTDOWN_SECONDS,
 )
 
 class NextEpisodeCountdown(
@@ -32,14 +33,22 @@ class NextEpisodeCountdown(
     fun update(
         activeSegmentOutroId: String?,
         ended: Boolean,
+        nearEnd: Boolean,
     ): NextEpisodeView {
         val key =
             when {
                 nextEpisode == null -> null
-                activeSegmentOutroId != null -> "$itemId:$activeSegmentOutroId"
                 ended -> "$itemId:ended"
+                activeSegmentOutroId != null -> "$itemId:$activeSegmentOutroId"
+                nearEnd -> "$itemId:near-end"
                 else -> null
             }
+        val interruptedKey = runningKeyInterruptedBy(key, ended)
+        if (interruptedKey != null) {
+            remaining = 0
+            advanceOnce(interruptedKey)
+            return view()
+        }
         if (key != countdownKey) {
             countdownKey = key
             remaining = COUNTDOWN_SECONDS
@@ -61,11 +70,16 @@ class NextEpisodeCountdown(
     }
 
     fun playNext() {
-        val episode = nextEpisode ?: return
-        val key = countdownKey ?: itemId
-        if (advancedKey == key) return
-        advancedKey = key
-        onAdvance(episode)
+        advanceOnce(countdownKey ?: itemId)
+    }
+
+    private fun runningKeyInterruptedBy(
+        key: String?,
+        ended: Boolean,
+    ): String? {
+        val runningKey = countdownKey ?: return null
+        val running = !cancelled && key != runningKey
+        return if (ended && running) runningKey else null
     }
 
     private fun advanceOnce(key: String) {

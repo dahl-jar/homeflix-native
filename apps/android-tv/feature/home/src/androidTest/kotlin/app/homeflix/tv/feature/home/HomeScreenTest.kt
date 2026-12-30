@@ -70,12 +70,17 @@ class HomeScreenTest {
     }
 
     @Test
-    fun shouldShowLeftNavigationRail() {
+    fun shouldShowLeftNavigationRailAndProfileHeader() {
         setHomeCatalog()
 
-        val profileRight =
+        val viewport =
             composeRule
-                .onNodeWithContentDescription("Switch profile")
+                .onRoot()
+                .fetchSemanticsNode()
+                .boundsInRoot
+        val homeRight =
+            composeRule
+                .onNodeWithContentDescription("Home selected")
                 .fetchSemanticsNode()
                 .boundsInRoot.right
         val cardLeft =
@@ -83,38 +88,82 @@ class HomeScreenTest {
                 .onNodeWithContentDescription("Episode One card")
                 .fetchSemanticsNode()
                 .boundsInRoot.left
+        val profile =
+            composeRule
+                .onNodeWithContentDescription("Switch profile")
+                .fetchSemanticsNode()
+                .boundsInRoot
 
-        composeRule.onNodeWithContentDescription("Home selected").assertExists()
-        assertTrue("Profile is outside left navigation", profileRight < cardLeft)
+        assertTrue("Home entry is outside left navigation", homeRight < cardLeft)
+        assertTrue(
+            "Profile is not at the top right",
+            profile.left > viewport.width / 2 && profile.top < viewport.height / 4,
+        )
     }
 
     @Test
-    fun shouldMoveFocusToNavigationRail() {
+    fun shouldMoveFocusUpToProfile() {
         setHomeCatalog()
 
         composeRule.onNodeWithContentDescription("Episode One card").performKeyInput {
-            pressKey(Key.DirectionLeft)
-        }
-
-        composeRule.onNodeWithContentDescription("Home selected").assertIsFocused()
-        composeRule.onNodeWithContentDescription("Home selected").performKeyInput {
             pressKey(Key.DirectionUp)
         }
+
         composeRule.onNodeWithContentDescription("Switch profile").assertIsFocused()
+        composeRule.onNodeWithContentDescription("Switch profile").performKeyInput {
+            pressKey(Key.DirectionDown)
+        }
+        composeRule.onNodeWithContentDescription("Episode One card").assertIsFocused()
     }
 
     @Test
-    fun shouldKeepFocusOnCardsWhenPressingUp() {
+    fun shouldNotMoveRightIntoProfile() {
+        setHomeCatalog()
+
+        composeRule.onNodeWithContentDescription("Episode One card").performKeyInput {
+            repeat(LAST_CONTINUE_CARD_INDEX) { pressKey(Key.DirectionRight) }
+        }
+        composeRule.onNodeWithContentDescription("Episode Eight card").assertIsFocused()
+        composeRule.onNodeWithContentDescription("Episode Eight card").performKeyInput {
+            pressKey(Key.DirectionRight)
+        }
+
+        composeRule.onNodeWithContentDescription("Episode Eight card").assertIsFocused()
+    }
+
+    @Test
+    fun shouldStayInRowWhenMovingLeftFromSecondCard() {
         setHomeCatalog()
 
         composeRule.onNodeWithContentDescription("Episode One card").performKeyInput {
             pressKey(Key.DirectionRight)
         }
         composeRule.onNodeWithContentDescription("Episode Two card").performKeyInput {
+            pressKey(Key.DirectionLeft)
+        }
+
+        composeRule.onNodeWithContentDescription("Episode One card").assertIsFocused()
+    }
+
+    @Test
+    fun shouldReturnToFirstRowAfterScrollingDownAndUp() {
+        setHomeCatalog()
+
+        composeRule.onNodeWithContentDescription("Episode One card").performKeyInput {
+            pressKey(Key.DirectionDown)
+        }
+        composeRule.onNodeWithContentDescription("Featured One card").assertIsFocused().performKeyInput {
             pressKey(Key.DirectionUp)
         }
 
-        composeRule.onNodeWithContentDescription("Episode Two card").assertIsFocused()
+        composeRule.onNodeWithContentDescription("Episode One card").assertIsFocused()
+    }
+
+    @Test
+    fun shouldShowHeroTypeEyebrow() {
+        setHomeCatalog()
+
+        composeRule.onNodeWithText("SERIES").assertExists()
     }
 
     @Test
@@ -126,18 +175,6 @@ class HomeScreenTest {
         }
         composeRule.onNodeWithContentDescription("Home selected").assertIsFocused()
         composeRule.onNodeWithContentDescription("Home selected").performKeyInput {
-            pressKey(Key.DirectionRight)
-        }
-        composeRule.onNodeWithContentDescription("Episode One card").assertIsFocused()
-
-        composeRule.onNodeWithContentDescription("Episode One card").performKeyInput {
-            pressKey(Key.DirectionLeft)
-        }
-        composeRule.onNodeWithContentDescription("Home selected").performKeyInput {
-            pressKey(Key.DirectionUp)
-        }
-        composeRule.onNodeWithContentDescription("Switch profile").assertIsFocused()
-        composeRule.onNodeWithContentDescription("Switch profile").performKeyInput {
             pressKey(Key.DirectionRight)
         }
         composeRule.onNodeWithContentDescription("Episode One card").assertIsFocused()
@@ -163,17 +200,6 @@ class HomeScreenTest {
         composeRule.runOnIdle {
             assertEquals("featured-two", selectedId)
         }
-    }
-
-    @Test
-    fun shouldMoveFocusToNextRail() {
-        setHomeCatalog()
-
-        composeRule.onNodeWithContentDescription("Episode One card").performKeyInput {
-            pressKey(Key.DirectionDown)
-        }
-
-        composeRule.onNodeWithContentDescription("Featured One card").assertIsFocused()
     }
 
     @Test
@@ -377,6 +403,7 @@ private fun mediaItem(
 private const val FAKE_OVERVIEW =
     "A private-library title follows two friends across a dangerous world as they search for answers " +
         "and face rivals who test their loyalty."
+private const val LAST_CONTINUE_CARD_INDEX = 7
 private const val MIN_FIRST_RAIL_TOP_FRACTION = 0.5f
 private const val MAX_PINNED_CARD_LEFT_FRACTION = 0.25f
 private const val MIN_ARTWORK_WIDTH_FRACTION = 0.98f

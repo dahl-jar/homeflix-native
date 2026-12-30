@@ -1,5 +1,6 @@
 package app.homeflix.tv.feature.player
 
+import androidx.media3.common.text.Cue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -9,11 +10,70 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaybackRuntimeTest {
+    @Test
+    fun `should report quality without changing playback state`() =
+        runTest {
+            val fixture = RuntimeFixture(this)
+            fixture.runtime.start()
+            val before = fixture.runtime.snapshot.value
+
+            val callbacks = fixture.bindings.single().callbacks
+            callbacks.onPlaybackQuality("droppedFrames=2 audioUnderruns=0")
+            runCurrent()
+
+            val event =
+                fixture.telemetryEvents.single { it["event"]?.jsonPrimitive?.content == "playback_quality_sample" }
+            assertEquals("droppedFrames=2 audioUnderruns=0", event["reasoning"]?.jsonPrimitive?.content)
+            assertEquals("native-abc", event["pipelineId"]?.jsonPrimitive?.content)
+            assertEquals(before.positionSeconds.toString(), event["videoCurrentTime"]?.jsonPrimitive?.content)
+            assertEquals(before, fixture.runtime.snapshot.value)
+        }
+
+    @Test
+    fun `should retain pause action while buffering`() =
+        runTest {
+            val fixture = RuntimeFixture(this)
+            fixture.runtime.start()
+            val callbacks = fixture.bindings.single().callbacks
+            callbacks.onPlaybackStateChange(PlaybackEngineState.READY, playWhenReady = true)
+            callbacks.onPlayingChange(true)
+
+            callbacks.onPlaybackStateChange(PlaybackEngineState.BUFFERING, playWhenReady = true)
+            callbacks.onPlayingChange(false)
+            runCurrent()
+
+            assertTrue(fixture.runtime.snapshot.value.playWhenReady)
+            assertFalse(fixture.runtime.snapshot.value.status == PlaybackStatus.PAUSED)
+            assertFalse(fixture.telemetryEvents.any { it["event"]?.jsonPrimitive?.content == "playback_paused" })
+        }
+
+    @Test
+    fun `should retain user pause when buffering finishes`() =
+        runTest {
+            val fixture = RuntimeFixture(this)
+            fixture.runtime.start()
+            val callbacks = fixture.bindings.single().callbacks
+            callbacks.onPlaybackStateChange(PlaybackEngineState.READY, playWhenReady = true)
+            callbacks.onPlayingChange(true)
+            callbacks.onPlaybackStateChange(PlaybackEngineState.BUFFERING, playWhenReady = true)
+            callbacks.onPlayingChange(false)
+
+            callbacks.onPlaybackStateChange(PlaybackEngineState.BUFFERING, playWhenReady = false)
+            callbacks.onPlaybackStateChange(PlaybackEngineState.READY, playWhenReady = false)
+            callbacks.onReady(100.0)
+            runCurrent()
+
+            assertFalse(fixture.runtime.snapshot.value.playWhenReady)
+            assertEquals(PlaybackStatus.PAUSED, fixture.runtime.snapshot.value.status)
+            assertEquals(1, fixture.telemetryEvents.count { it["event"]?.jsonPrimitive?.content == "playback_paused" })
+        }
+
     @Test
     fun `should load negotiated source and expose track catalog`() =
         runTest {
@@ -56,6 +116,39 @@ class PlaybackRuntimeTest {
         }
 
     @Test
+    fun `should expose subtitle cues and report the first active cue`() =
+        runTest {
+            val fixture = RuntimeFixture(this)
+            fixture.runtime.start()
+            val cues = listOf(Cue.Builder().setText("First line").build())
+
+            fixture.bindings
+                .single()
+                .callbacks
+                .onSubtitleCues(cues)
+            fixture.bindings
+                .single()
+                .callbacks
+                .onSubtitleCues(cues)
+            runCurrent()
+
+            assertSame(cues, fixture.runtime.snapshot.value.subtitleCues)
+            val events =
+                fixture.telemetryEvents.filter { event ->
+                    event["event"]?.jsonPrimitive?.content == "subtitle_cues_observed"
+                }
+            assertEquals(1, events.size)
+            assertEquals(
+                1,
+                events
+                    .single()
+                    .getValue("subtitleCueCount")
+                    .jsonPrimitive
+                    .int,
+            )
+        }
+
+    @Test
     fun `should emit source parity events after negotiation`() =
         runTest {
             val fixture = RuntimeFixture(this)
@@ -72,6 +165,41 @@ class PlaybackRuntimeTest {
         }
 
     @Test
+    fun `should report failed pipeline node with reason and source position`() =
+        runTest {
+            val fixture =
+                RuntimeFixture(
+                    scope = this,
+                    negotiationEvents =
+                        listOf(
+                            PipelineEvent.ResolutionStarted,
+                            PipelineEvent.StageProgress(
+                                stageId = "audio",
+                                label = "Checking audio",
+                                order = 20,
+                                status = StageStatus.FAILED,
+                                sourceAttempt = 3,
+                                sourceCount = 38,
+                                reason = "DetectionIncomplete",
+                            ),
+                            PipelineEvent.ReleaseCompleted,
+                        ),
+                )
+
+            fixture.runtime.start()
+            runCurrent()
+
+            val failure =
+                fixture.telemetryEvents.single { event ->
+                    event["event"]?.jsonPrimitive?.content == "source_failed"
+                }
+            assertEquals("audio", failure.getValue("stage").jsonPrimitive.content)
+            assertEquals("Source 3: DetectionIncomplete", failure.getValue("reason").jsonPrimitive.content)
+            assertEquals("DetectionIncomplete", failure.getValue("failureReason").jsonPrimitive.content)
+            assertEquals(38, failure.getValue("sourceCount").jsonPrimitive.int)
+        }
+
+    @Test
     fun `should report pause time in seconds`() =
         runTest {
             val fixture = RuntimeFixture(this)
@@ -84,6 +212,7 @@ class PlaybackRuntimeTest {
                 bufferedSeconds = 30.0,
                 playbackAdvanced = true,
             )
+            binding.callbacks.onPlaybackStateChange(PlaybackEngineState.READY, playWhenReady = false)
             binding.callbacks.onPlayingChange(false)
             runCurrent()
 
@@ -291,7 +420,86 @@ class PlaybackRuntimeTest {
 
             val snapshot = fixture.runtime.snapshot.value
             assertEquals(PlaybackStatus.FAILED, snapshot.status)
-            assertEquals("no compatible playback source", snapshot.reason)
+            assertEquals("Playback could not be prepared", snapshot.reason)
+        }
+
+    @Test
+    fun `should continue startup after selected source is rejected`() =
+        runTest {
+            val fixture = RuntimeFixture(this)
+            fixture.rejectNextNegotiation = true
+
+            fixture.runtime.start()
+            runCurrent()
+
+            assertEquals(2, fixture.negotiations.size)
+            assertEquals(setOf("source-3"), fixture.negotiations.last().excludedSourceIds)
+            assertEquals(PlaybackStatus.LOADING, fixture.runtime.snapshot.value.status)
+            assertNull(fixture.runtime.snapshot.value.reason)
+            assertEquals(1, fixture.bindings.size)
+            val rejection =
+                fixture.telemetryEvents.single { event ->
+                    event["event"]?.jsonPrimitive?.content == "source_release_rejected"
+                }
+            assertEquals(409, rejection.getValue("httpStatus").jsonPrimitive.int)
+            assertEquals("delivery_rejected", rejection.getValue("failureReason").jsonPrimitive.content)
+        }
+
+    @Test
+    fun `should keep terminal startup details out of user state`() =
+        runTest {
+            val fixture = RuntimeFixture(this)
+            fixture.failNextNegotiation = true
+
+            fixture.runtime.start()
+            runCurrent()
+
+            assertEquals(PlaybackStatus.FAILED, fixture.runtime.snapshot.value.status)
+            assertEquals("Playback could not be prepared", fixture.runtime.snapshot.value.reason)
+            val failure =
+                fixture.telemetryEvents.single { event ->
+                    event["event"]?.jsonPrimitive?.content == "playback_failed"
+                }
+            assertEquals("NoCompatibleSourceException", failure.getValue("errorType").jsonPrimitive.content)
+            assertEquals("no compatible playback source", failure.getValue("errorMessage").jsonPrimitive.content)
+        }
+
+    @Test
+    fun `should exclude arbitrary exception text from terminal telemetry`() =
+        runTest {
+            val fixture = RuntimeFixture(this)
+            fixture.negotiationFailure = IllegalStateException("https://server/stream?api_key=fake-secret")
+
+            fixture.runtime.start()
+            runCurrent()
+
+            val failure = fixture.telemetryEvents.single { it["event"]?.jsonPrimitive?.content == "playback_failed" }
+            assertEquals("IllegalStateException", failure.getValue("errorType").jsonPrimitive.content)
+            assertFalse(failure.toString().contains("fake-secret"))
+        }
+
+    @Test
+    fun `should select negotiated audio before loading a full file`() =
+        runTest {
+            val fixture = RuntimeFixture(this)
+            fixture.audioStreamIndex = 2
+
+            fixture.runtime.start()
+
+            val calls = fixture.bindings.single().calls
+            assertTrue(calls.indexOf("audio:1") in 0 until calls.indexOf("load"))
+        }
+
+    @Test
+    fun `should select the sole delivered audio track for transformed output`() =
+        runTest {
+            val fixture = RuntimeFixture(this, playMethodOverride = PlayMethod.TRANSCODE)
+            fixture.audioStreamIndex = 2
+
+            fixture.runtime.start()
+
+            val calls = fixture.bindings.single().calls
+            assertTrue(calls.indexOf("audio:0") in 0 until calls.indexOf("load"))
         }
 
     @Test
@@ -307,12 +515,30 @@ class PlaybackRuntimeTest {
             )
 
             assertEquals(1, fixture.negotiations.size)
-            assertEquals(1, binding.nativeAudioSelections.size)
+            assertEquals(listOf(0, 1), binding.nativeAudioSelections)
             assertEquals(
                 2,
                 fixture.runtime.snapshot.value.tracks.selectedAudioTrack
                     ?.streamIndex,
             )
+        }
+
+    @Test
+    fun `should switch back to the original native audio track`() =
+        runTest {
+            val fixture = RuntimeFixture(this)
+            fixture.runtime.start()
+            val tracks = fixture.runtime.snapshot.value.tracks.audioTracks
+            fixture.runtime.selectAudioTrack(tracks.last())
+
+            fixture.runtime.selectAudioTrack(tracks.first())
+
+            assertEquals(
+                listOf(tracks.first().typeOrdinal, tracks.last().typeOrdinal, tracks.first().typeOrdinal),
+                fixture.bindings.single().nativeAudioSelections,
+            )
+            assertEquals(tracks.first(), fixture.runtime.snapshot.value.tracks.selectedAudioTrack)
+            assertEquals(1, fixture.negotiations.size)
         }
 
     @Test
@@ -332,6 +558,69 @@ class PlaybackRuntimeTest {
             val override = fixture.negotiations[1].trackOverride
             assertEquals(3, override?.subtitleStreamIndex)
             assertEquals(1, override?.audioStreamIndex)
+        }
+
+    @Test
+    fun `should switch embedded subtitle natively during static direct stream`() =
+        runTest {
+            val fixture =
+                RuntimeFixture(
+                    scope = this,
+                    playMethodOverride = PlayMethod.DIRECT_STREAM,
+                    staticDirectStream = true,
+                )
+            fixture.runtime.start()
+            val binding = fixture.bindings.single()
+
+            fixture.runtime.selectSubtitleTrack(
+                fixture.runtime.snapshot.value.tracks.subtitleTracks
+                    .single(),
+            )
+            runCurrent()
+
+            assertEquals(1, fixture.negotiations.size)
+            assertEquals(listOf(null, 0), binding.nativeSubtitleSelections)
+        }
+
+    @Test
+    fun `should keep native subtitles off and clear displayed cues`() =
+        runTest {
+            val fixture =
+                RuntimeFixture(
+                    scope = this,
+                    playMethodOverride = PlayMethod.DIRECT_STREAM,
+                    staticDirectStream = true,
+                )
+            fixture.runtime.start()
+            val binding = fixture.bindings.single()
+
+            assertEquals(listOf<Int?>(null), binding.nativeSubtitleSelections)
+
+            fixture.runtime.selectSubtitleTrack(
+                fixture.runtime.snapshot.value.tracks.subtitleTracks
+                    .single(),
+            )
+            binding.callbacks.onSubtitleCues(listOf(Cue.Builder().setText("Visible").build()))
+            fixture.runtime.selectSubtitleTrack(null)
+
+            assertEquals(listOf(null, 0, null), binding.nativeSubtitleSelections)
+            assertEquals(emptyList<Cue>(), fixture.runtime.snapshot.value.subtitleCues)
+        }
+
+    @Test
+    fun `should renegotiate embedded subtitle during HLS direct stream`() =
+        runTest {
+            val fixture = RuntimeFixture(this, playMethodOverride = PlayMethod.DIRECT_STREAM)
+            fixture.runtime.start()
+
+            fixture.runtime.selectSubtitleTrack(
+                fixture.runtime.snapshot.value.tracks.subtitleTracks
+                    .single(),
+            )
+            runCurrent()
+
+            assertEquals(2, fixture.negotiations.size)
+            assertEquals(listOf<Int?>(null), fixture.bindings.first().nativeSubtitleSelections)
         }
 
     @Test
@@ -375,235 +664,4 @@ class PlaybackRuntimeTest {
             assertEquals(listOf("start", "stop"), fixture.sessionGateway.calls)
             assertNull(fixture.runtime.snapshot.value.reason)
         }
-}
-
-private class RuntimeFixture(
-    scope: kotlinx.coroutines.CoroutineScope,
-    playMethodOverride: PlayMethod = PlayMethod.DIRECT_PLAY,
-    runTimeTicks: Long? = null,
-    memoryUsage: (() -> PlaybackMemoryUsage)? = null,
-) {
-    val negotiations = mutableListOf<NegotiationRequest>()
-    val bindings = mutableListOf<FakeBinding>()
-    val sessionGateway = CallRecordingSessionGateway()
-    val telemetryEvents = mutableListOf<kotlinx.serialization.json.JsonObject>()
-    var failNextNegotiation = false
-    var nowMs = 0L
-
-    private val telemetryGateway =
-        object : TelemetryGateway {
-            override suspend fun logPipelineEvent(payload: kotlinx.serialization.json.JsonObject) {
-                telemetryEvents.add(payload)
-            }
-        }
-
-    private val pipeline =
-        PlaybackPipelineIds(
-            itemId = "item-1",
-            itemName = "Item",
-            pipelineId = "native-abc",
-            now = { 0L },
-        )
-
-    val runtime =
-        PlaybackRuntime(
-            scope = scope,
-            dependencies =
-                PlaybackRuntimeDependencies(
-                    negotiate = { request, onEvent ->
-                        negotiations.add(request)
-                        if (failNextNegotiation) throw NoCompatibleSourceException()
-                        onEvent(PipelineEvent.ResolutionStarted)
-                        onEvent(PipelineEvent.ReleaseCompleted)
-                        accepted(request, playMethodOverride)
-                    },
-                    bindPlayer = { callbacks -> FakeBinding(callbacks).also(bindings::add) },
-                    createReporter = { context ->
-                        PlaybackSessionReporter(gateway = sessionGateway, context = context, now = { 0L })
-                    },
-                    telemetry =
-                        PlaybackTelemetry(
-                            gateway = telemetryGateway,
-                            pipeline = pipeline,
-                            scope = scope,
-                        ),
-                    pipeline = pipeline,
-                    monitoring =
-                        PlaybackRuntimeMonitoring(
-                            nowMs = { nowMs },
-                            memoryUsage = memoryUsage,
-                        ),
-                ),
-            request =
-                PlaybackStartRequest(
-                    item =
-                        PlayableItem(
-                            id = "item-1",
-                            name = "Item",
-                            type = "Movie",
-                            seriesId = null,
-                            seriesName = null,
-                            indexNumber = null,
-                            parentIndexNumber = null,
-                            isMissing = false,
-                            resumePositionTicks = 0,
-                            backdropUrl = null,
-                            runTimeTicks = runTimeTicks,
-                        ),
-                    userId = "user-1",
-                    startTimeTicks = 120_000_000,
-                ),
-        )
-
-    suspend fun startPlayingAt(
-        positionSeconds: Double,
-        durationSeconds: Double,
-        bufferedSeconds: Double,
-    ): FakeBinding {
-        runtime.start()
-        val binding = bindings.single()
-        binding.callbacks.onPlayingChange(true)
-        binding.callbacks.onFirstFrame()
-        binding.callbacks.onTimeUpdate(
-            positionSeconds = positionSeconds,
-            durationSeconds = durationSeconds,
-            bufferedSeconds = bufferedSeconds,
-            playbackAdvanced = true,
-        )
-        return binding
-    }
-
-    fun assertRecoveredAt(startTimeTicks: Long) {
-        assertEquals(2, negotiations.size)
-        assertEquals(startTimeTicks, negotiations.last().startTimeTicks)
-        assertEquals(setOf("source-1"), negotiations.last().excludedSourceIds)
-    }
-
-    private fun accepted(
-        request: NegotiationRequest,
-        playMethod: PlayMethod,
-    ): AcceptedPlayback {
-        val mediaSource =
-            MediaSourceDto(
-                id = "source-${negotiations.size}",
-                name = "Source",
-                supportsDirectPlay = playMethod == PlayMethod.DIRECT_PLAY,
-                supportsDirectStream = false,
-                supportsTranscoding = true,
-                transcodingUrl = "/videos/item-1/main.m3u8",
-                transcodingSubProtocol = "hls",
-                mediaStreams = fixtureStreams(),
-            )
-        val released =
-            ReleasedPlayback(
-                itemId = "item-1",
-                mediaSourceId = mediaSource.id,
-                playSessionId = "session-1",
-                playMethod = playMethod,
-                audioStreamIndex = 1,
-                subtitleStreamIndex = -1,
-                pipelineId = "native-abc",
-                attemptId = "native-abc-a${negotiations.size}",
-                transcodingUrl = mediaSource.transcodingUrl,
-                transcodingSubProtocol = mediaSource.transcodingSubProtocol,
-            )
-        return AcceptedPlayback(
-            released = released,
-            mediaSource = mediaSource,
-            videoSource = videoSource("http://server", released),
-            sourceCount = 3,
-            startSeconds = request.startTimeTicks.toDouble() / 10_000_000L,
-            videoDelivery = null,
-            audioDelivery = null,
-            sourceWidth = null,
-            sourceHeight = null,
-        )
-    }
-}
-
-private fun fixtureStreams(): List<MediaStreamDto> =
-    listOf(
-        fixtureStream(index = 1, type = "Audio", language = "eng", channels = 6),
-        fixtureStream(index = 2, type = "Audio", language = "nor", channels = 2),
-        fixtureStream(index = 3, type = "Subtitle", language = "eng", isExternal = false),
-    )
-
-private fun fixtureStream(
-    index: Int,
-    type: String,
-    language: String,
-    channels: Int? = null,
-    isExternal: Boolean? = null,
-): MediaStreamDto =
-    MediaStreamDto(
-        index = index,
-        type = type,
-        language = language,
-        displayTitle = null,
-        title = null,
-        channels = channels,
-        isForced = false,
-        isHearingImpaired = false,
-        isExternal = isExternal,
-    )
-
-private class FakeBinding(
-    val callbacks: PlayerCallbacks,
-) : PlayerBinding {
-    var loadedStartSeconds: Double? = null
-    var disposed = false
-    val nativeAudioSelections = mutableListOf<Int>()
-
-    override suspend fun load(
-        source: PlayerMediaSource,
-        startSeconds: Double,
-    ) {
-        loadedStartSeconds = startSeconds
-    }
-
-    override fun play() = Unit
-
-    override fun pause() = Unit
-
-    override fun seekBy(seconds: Double) = Unit
-
-    override fun seekTo(seconds: Double) = Unit
-
-    override fun selectNativeAudioTrack(typeOrdinal: Int) {
-        nativeAudioSelections.add(typeOrdinal)
-    }
-
-    override fun selectNativeSubtitleTrack(typeOrdinal: Int?) = Unit
-
-    override fun snapshot(): PlayerSnapshot =
-        PlayerSnapshot(positionSeconds = 30.0, durationSeconds = 100.0, isPaused = false)
-
-    override fun dispose() {
-        disposed = true
-    }
-}
-
-private class CallRecordingSessionGateway : SessionReportGateway {
-    val calls = mutableListOf<String>()
-
-    override suspend fun reportStart(
-        context: SessionContext,
-        snapshot: SessionSnapshot,
-    ) {
-        calls.add("start")
-    }
-
-    override suspend fun reportProgress(
-        context: SessionContext,
-        snapshot: SessionSnapshot,
-    ) {
-        calls.add("progress")
-    }
-
-    override suspend fun reportStop(
-        context: SessionContext,
-        snapshot: SessionSnapshot,
-    ) {
-        calls.add("stop")
-    }
 }

@@ -7,6 +7,8 @@ class LibraryPager(
     val pageSize: Int = PAGE_SIZE,
 ) {
     private val loaded = mutableListOf<MediaItem>()
+    private val seenIds = HashSet<String>()
+    private var fetched = 0
 
     var total: Int = 0
         private set
@@ -14,16 +16,17 @@ class LibraryPager(
     val items: List<MediaItem>
         get() = loaded.toList()
 
-    fun nextStartIndex(): Int = loaded.size
+    fun nextStartIndex(): Int = fetched
 
     fun applyPage(page: MediaPage) {
-        loaded += page.items
-        total = page.totalRecordCount
+        fetched += page.items.size
+        loaded += page.items.filter { item -> seenIds.add(item.id) }
+        total = if (page.items.isEmpty()) fetched else page.totalRecordCount
     }
 
     fun shouldLoadMore(lastVisibleIndex: Int): Boolean {
         val nearLoadedEnd = lastVisibleIndex >= loaded.size - LOAD_MORE_THRESHOLD
-        return loaded.size < total && nearLoadedEnd
+        return fetched < total && nearLoadedEnd
     }
 
     companion object {

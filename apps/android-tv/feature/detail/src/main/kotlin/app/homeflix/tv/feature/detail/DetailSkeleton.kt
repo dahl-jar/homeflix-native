@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.homeflix.tv.core.designsystem.HomeflixColors
 import app.homeflix.tv.core.designsystem.HomeflixDimensions
+import app.homeflix.tv.core.designsystem.TvSkeletonBlock
 
 @Composable
 internal fun DetailSkeleton() {
@@ -51,12 +52,11 @@ private fun SkeletonBlock(
     width: Dp,
     height: Dp,
 ) {
-    Spacer(
+    TvSkeletonBlock(
         modifier =
             Modifier
                 .size(width, height)
-                .clip(RoundedCornerShape(HomeflixDimensions.CardCornerRadius))
-                .background(HomeflixColors.Surface),
+                .clip(RoundedCornerShape(HomeflixDimensions.CardCornerRadius)),
     )
 }
 

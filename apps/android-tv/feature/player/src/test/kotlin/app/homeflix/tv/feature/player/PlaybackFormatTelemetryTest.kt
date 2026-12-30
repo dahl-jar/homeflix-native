@@ -66,7 +66,7 @@ class PlaybackFormatTelemetryTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["dvh1.08.06", " DVHE.05.06 "])
+    @ValueSource(strings = ["dvh1.08.06", " DVHE.05.06 ", "hvc1.1.6.L150,dvh1.08.06"])
     fun `should classify dolby vision from codec identifier`(codecs: String) {
         val format =
             Format

@@ -69,6 +69,14 @@ class HomeHeroMetadataTest {
     }
 
     @Test
+    fun `should label hero type`() {
+        assertEquals("SERIES", HomeHeroMetadata.typeLabel(PRIMARY_ITEM.copy(type = "Series")))
+        assertEquals("SERIES", HomeHeroMetadata.typeLabel(PRIMARY_ITEM.copy(type = "Episode")))
+        assertEquals("MOVIE", HomeHeroMetadata.typeLabel(PRIMARY_ITEM))
+        assertEquals(null, HomeHeroMetadata.typeLabel(PRIMARY_ITEM.copy(type = "MusicVideo")))
+    }
+
+    @Test
     fun `should drop null segments`() {
         val bare = PRIMARY_ITEM.copy(year = null)
 

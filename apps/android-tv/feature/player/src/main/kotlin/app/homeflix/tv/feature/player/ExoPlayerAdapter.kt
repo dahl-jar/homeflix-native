@@ -6,6 +6,8 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
@@ -17,24 +19,41 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 private const val TIME_UPDATE_INTERVAL_MS = 1_000L
+private const val QUALITY_SAMPLE_INTERVAL_MS = 10_000L
 private const val MILLISECONDS_PER_SECOND = 1_000.0
 private const val MINIMUM_PLAYBACK_ADVANCE_SECONDS = 0.1
+private const val NATIVE_AUDIO_UNAVAILABLE_REASON = "native_audio_unavailable"
 
 @androidx.annotation.OptIn(UnstableApi::class)
 class ExoPlayerAdapter(
     private val player: ExoPlayer,
     private val scope: CoroutineScope,
+    private val allowAutoStart: () -> Boolean = { true },
 ) {
     fun bind(callbacks: PlayerCallbacks): PlayerBinding {
         var disposed = false
         var lastPositionSeconds = 0.0
         var timeline = PlaybackTimeline(TimelineMode.ABSOLUTE_ITEM, originSeconds = 0.0)
+        val qualityMonitor = PlaybackQualityMonitor()
+        val audioSelection = NativeAudioSelection()
+        val startGate = PlaybackStartGate(allowAutoStart)
+
+        fun reportedPlayWhenReady(): Boolean = if (startGate.isHeld) startGate.intent else player.playWhenReady
+
+        fun applyAudioSelection(tracks: Tracks) {
+            when (val step = audioSelection.evaluate(tracks)) {
+                is NativeAudioStep.Override -> overrideAudio(step)
+                NativeAudioStep.Confirmed -> if (startGate.release()) player.play()
+                is NativeAudioStep.Unavailable -> callbacks.onError(nativeAudioUnavailable(step))
+                NativeAudioStep.Idle, NativeAudioStep.Waiting -> Unit
+            }
+        }
 
         val listener =
             object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     if (disposed) return
-                    callbacks.onPlaybackStateChange(playbackEngineState(playbackState), player.playWhenReady)
+                    callbacks.onPlaybackStateChange(playbackEngineState(playbackState), reportedPlayWhenReady())
                     when (playbackState) {
                         Player.STATE_READY -> callbacks.onReady(timeline.itemDurationSeconds(durationSeconds()))
                         Player.STATE_ENDED -> callbacks.onEnded()
@@ -52,12 +71,22 @@ class ExoPlayerAdapter(
                     reason: Int,
                 ) {
                     if (disposed) return
-                    callbacks.onPlaybackStateChange(playbackEngineState(player.playbackState), playWhenReady)
+                    callbacks.onPlaybackStateChange(playbackEngineState(player.playbackState), reportedPlayWhenReady())
+                }
+
+                override fun onTracksChanged(tracks: Tracks) {
+                    if (disposed) return
+                    applyAudioSelection(tracks)
                 }
 
                 override fun onRenderedFirstFrame() {
                     if (disposed) return
                     callbacks.onFirstFrame()
+                }
+
+                override fun onCues(cueGroup: CueGroup) {
+                    if (disposed) return
+                    callbacks.onSubtitleCues(cueGroup.cues)
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -107,6 +136,15 @@ class ExoPlayerAdapter(
             }
         player.addListener(listener)
         player.addAnalyticsListener(analyticsListener)
+        player.addAnalyticsListener(qualityMonitor)
+
+        val qualityTicker =
+            scope.launch {
+                while (isActive) {
+                    delay(QUALITY_SAMPLE_INTERVAL_MS)
+                    if (!disposed) callbacks.onPlaybackQuality(qualityMonitor.takeSample(player.videoDecoderCounters))
+                }
+            }
 
         val ticker: Job =
             scope.launch {
@@ -135,20 +173,23 @@ class ExoPlayerAdapter(
             ) {
                 if (disposed) return
                 timeline = source.timeline(startSeconds)
+                qualityMonitor.takeSample()
+                if (audioSelection.pending) startGate.hold()
                 val builder = MediaItem.Builder().setUri(source.url)
                 if (source.hls) builder.setMimeType(MimeTypes.APPLICATION_M3U8)
                 player.setMediaItem(builder.build())
                 player.prepare()
                 player.seekTo((timeline.playerPositionSeconds(startSeconds) * MILLISECONDS_PER_SECOND).toLong())
-                player.play()
+                player.playWhenReady = startGate.requestPlay()
                 lastPositionSeconds = startSeconds
             }
 
             override fun play() {
-                player.play()
+                if (startGate.requestPlay()) player.play()
             }
 
             override fun pause() {
+                startGate.requestPause()
                 player.pause()
             }
 
@@ -163,7 +204,8 @@ class ExoPlayerAdapter(
             }
 
             override fun selectNativeAudioTrack(typeOrdinal: Int) {
-                selectTrack(C.TRACK_TYPE_AUDIO, typeOrdinal)
+                audioSelection.request(typeOrdinal)
+                applyAudioSelection(player.currentTracks)
             }
 
             override fun selectNativeSubtitleTrack(typeOrdinal: Int?) {
@@ -174,7 +216,7 @@ class ExoPlayerAdapter(
                             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                             .build()
                 } else {
-                    selectTrack(C.TRACK_TYPE_TEXT, typeOrdinal)
+                    selectSubtitleGroup(typeOrdinal)
                 }
             }
 
@@ -183,15 +225,18 @@ class ExoPlayerAdapter(
                     positionSeconds =
                         timeline.itemPositionSeconds(player.currentPosition / MILLISECONDS_PER_SECOND),
                     durationSeconds = timeline.itemDurationSeconds(durationSeconds()),
-                    isPaused = !player.isPlaying,
+                    isPaused = !reportedPlayWhenReady(),
                 )
 
             override fun dispose() {
                 if (disposed) return
                 disposed = true
+                audioSelection.clear()
                 ticker.cancel()
+                qualityTicker.cancel()
                 player.removeListener(listener)
                 player.removeAnalyticsListener(analyticsListener)
+                player.removeAnalyticsListener(qualityMonitor)
                 player.pause()
                 player.stop()
                 player.clearMediaItems()
@@ -212,19 +257,35 @@ class ExoPlayerAdapter(
             else -> PlaybackEngineState.IDLE
         }
 
-    private fun selectTrack(
-        trackType: Int,
-        typeOrdinal: Int,
-    ) {
-        val groups = player.currentTracks.groups.filter { it.type == trackType }
-        val group = groups.getOrNull(typeOrdinal)
-        if (group != null) {
-            player.trackSelectionParameters =
-                player.trackSelectionParameters
-                    .buildUpon()
-                    .setTrackTypeDisabled(trackType, false)
-                    .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
-                    .build()
-        }
+    private fun overrideAudio(step: NativeAudioStep.Override) {
+        player.trackSelectionParameters =
+            player.trackSelectionParameters
+                .buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                .setOverrideForType(TrackSelectionOverride(step.group, step.trackIndex))
+                .build()
     }
+
+    private fun selectSubtitleGroup(typeOrdinal: Int) {
+        val groups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+        val group = groups.getOrNull(typeOrdinal)
+        val parameters =
+            player.trackSelectionParameters
+                .buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+        if (group != null) parameters.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
+        player.trackSelectionParameters = parameters.build()
+    }
+
+    private fun nativeAudioUnavailable(step: NativeAudioStep.Unavailable): PlayerErrorDetails =
+        PlayerErrorDetails(
+            reason = NATIVE_AUDIO_UNAVAILABLE_REASON,
+            telemetry =
+                mapOf(
+                    "errorType" to "native_audio",
+                    "errorName" to NATIVE_AUDIO_UNAVAILABLE_REASON,
+                    "audioIndex" to step.ordinal,
+                    "audioCount" to step.available,
+                ),
+        )
 }

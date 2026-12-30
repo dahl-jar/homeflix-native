@@ -27,6 +27,20 @@ class PipelineProgressTest {
     }
 
     @Test
+    fun `should retain other stages when replacing one`() {
+        val progress =
+            PipelineProgress()
+                .transition(stageEvent("sources", order = 100, status = StageStatus.COMPLETE))
+                .transition(stageEvent("resolve", order = 200, status = StageStatus.ACTIVE))
+
+        val updated = progress.transition(stageEvent("resolve", order = 200, status = StageStatus.COMPLETE))
+
+        assertEquals(listOf("sources", "resolve"), updated.stages.map(PipelineStage::id))
+        assertEquals(progress.stages.first(), updated.stages.first())
+        assertEquals(StageStatus.COMPLETE, updated.stages.last().status)
+    }
+
+    @Test
     fun `should ignore stage event with blank id or label`() {
         val progress =
             PipelineProgress()
@@ -136,7 +150,7 @@ class PipelineProgressTest {
     }
 
     @Test
-    fun `should retry from source offset when no source attempt was reported`() {
+    fun `should retry without reported source attempt`() {
         val progress = PipelineProgress(attempt = 2, sourceOffset = 3).transition(PipelineEvent.Retry)
 
         assertEquals(3, progress.attempt)
@@ -157,17 +171,42 @@ class PipelineProgressTest {
     }
 
     @Test
-    fun `should mark first active stage failed`() {
+    fun `should fail first active stage without changing later stages`() {
         val progress =
             PipelineProgress()
                 .transition(stageEvent("sources", order = 100, status = StageStatus.ACTIVE))
-                .transition(PipelineEvent.Failed(reason = "boom"))
+                .transition(stageEvent("resolve", order = 200, status = StageStatus.PENDING))
 
-        assertEquals(StageStatus.FAILED, progress.stages.single().status)
+        val failed = progress.transition(PipelineEvent.Failed("unavailable"))
+
+        assertEquals(StageStatus.FAILED, failed.stages.first().status)
+        assertEquals(progress.stages.last(), failed.stages.last())
+        assertTrue(failed.terminal)
     }
 
     @Test
-    fun `should keep source attempt and count when stage event has none`() {
+    fun `should keep recoverable source reason out of display copy`() {
+        val progress =
+            PipelineProgress()
+                .transition(
+                    stageEvent("stream", order = 900, status = StageStatus.FAILED)
+                        .copy(reason = "delivery_rejected"),
+                )
+
+        assertEquals("Trying another source", progressMessage(progress))
+        assertFalse(progress.terminal)
+    }
+
+    @Test
+    fun `should show safe message for terminal failure`() {
+        val progress = PipelineProgress().transition(PipelineEvent.Failed("Playback could not be prepared"))
+
+        assertEquals("Playback could not be prepared", progressMessage(progress))
+        assertTrue(progress.terminal)
+    }
+
+    @Test
+    fun `should retain source metadata across partial events`() {
         val progress =
             PipelineProgress(sourceOffset = 2)
                 .transition(

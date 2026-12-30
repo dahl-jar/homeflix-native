@@ -1,5 +1,6 @@
 package app.homeflix.tv.feature.player
 
+private const val UNKNOWN_LANGUAGE_LABEL = "Unknown"
 private const val MONO_CHANNELS = 1
 private const val STEREO_CHANNELS = 2
 private const val SURROUND_CHANNELS = 6
@@ -73,7 +74,7 @@ private fun languageName(stream: MediaStreamDto): String {
     val text = trackText(stream)
     return LANGUAGE_NAMES.values.distinct().find { name ->
         Regex("""\b$name\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
-    } ?: "Unknown"
+    } ?: UNKNOWN_LANGUAGE_LABEL
 }
 
 private fun audioLayout(stream: MediaStreamDto): String? =
@@ -92,6 +93,8 @@ private fun subtitleQualifiers(stream: MediaStreamDto): List<String> {
         "SDH".takeIf { stream.isHearingImpaired || HEARING_IMPAIRED_PATTERN.containsMatchIn(text) },
     )
 }
+
+internal fun hasKnownTrackLabel(label: String): Boolean = !label.startsWith(UNKNOWN_LANGUAGE_LABEL)
 
 fun isSelectableTrack(
     stream: MediaStreamDto,

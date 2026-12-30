@@ -1,12 +1,16 @@
 package app.homeflix.tv.feature.player
 
+private const val PREPARING_MESSAGE = "Preparing playback"
+private const val TRYING_NEXT_SOURCE_MESSAGE = "Trying another source"
+private const val TERMINAL_FAILURE_MESSAGE = "Playback could not be prepared"
+
 internal fun progressMessage(progress: PipelineProgress): String {
-    val reason = progress.reason
     val activeLabel = progress.stages.firstOrNull { it.status == StageStatus.ACTIVE }?.label
     return when {
-        reason != null -> reason
+        progress.terminal -> TERMINAL_FAILURE_MESSAGE
         activeLabel != null -> activeLabel
-        else -> "Preparing playback"
+        progress.reason != null -> TRYING_NEXT_SOURCE_MESSAGE
+        else -> PREPARING_MESSAGE
     }
 }
 

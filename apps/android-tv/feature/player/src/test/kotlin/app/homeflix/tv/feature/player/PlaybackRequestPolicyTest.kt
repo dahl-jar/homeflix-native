@@ -17,11 +17,11 @@ class PlaybackRequestPolicyTest {
     }
 
     @Test
-    fun `should force hls for remote source`() {
+    fun `should allow supported direct stream for remote source`() {
         val policy = androidTvPlaybackPolicy(mediaSource(isRemote = true))
 
         assertFalse(policy.enableDirectPlay)
-        assertFalse(policy.enableDirectStream)
+        assertTrue(policy.enableDirectStream)
         assertTrue(policy.enableTranscoding)
     }
 
@@ -30,24 +30,34 @@ class PlaybackRequestPolicyTest {
         val policy = androidTvPlaybackPolicy(mediaSource(isRemote = false))
 
         assertTrue(policy.enableDirectPlay)
-        assertFalse(policy.enableDirectStream)
+        assertTrue(policy.enableDirectStream)
         assertTrue(policy.enableTranscoding)
     }
 
     @Test
-    fun `should force hls when source locality is unknown`() {
+    fun `should allow supported direct stream when source locality is unknown`() {
         val policy = androidTvPlaybackPolicy(mediaSource(isRemote = null))
 
         assertFalse(policy.enableDirectPlay)
+        assertTrue(policy.enableDirectStream)
+    }
+
+    @Test
+    fun `should disable unsupported direct stream during release`() {
+        val policy = androidTvPlaybackPolicy(mediaSource(isRemote = true, supportsDirectStream = false))
+
         assertFalse(policy.enableDirectStream)
     }
 
-    private fun mediaSource(isRemote: Boolean?): MediaSourceDto =
+    private fun mediaSource(
+        isRemote: Boolean?,
+        supportsDirectStream: Boolean = true,
+    ): MediaSourceDto =
         MediaSourceDto(
             id = "source-1",
             name = "Source",
             supportsDirectPlay = true,
-            supportsDirectStream = true,
+            supportsDirectStream = supportsDirectStream,
             supportsTranscoding = true,
             transcodingUrl = "/Videos/item-1/master.m3u8",
             transcodingSubProtocol = "hls",

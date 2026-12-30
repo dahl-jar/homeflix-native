@@ -9,13 +9,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import app.homeflix.tv.core.catalog.LibrarySummary
-import app.homeflix.tv.core.designsystem.TvNavProfile
 import app.homeflix.tv.core.session.StoredSession
 import app.homeflix.tv.feature.auth.AuthScreen
 import app.homeflix.tv.feature.auth.AuthenticatedUser
 import app.homeflix.tv.feature.detail.DetailApi
 import app.homeflix.tv.feature.detail.DetailGateway
-import app.homeflix.tv.feature.detail.DetailScreen
 import app.homeflix.tv.feature.home.HomeApi
 import app.homeflix.tv.feature.home.HomeContent
 import app.homeflix.tv.feature.home.HomeGateway
@@ -26,26 +24,14 @@ import app.homeflix.tv.feature.library.LibraryGateway
 import app.homeflix.tv.feature.library.LibraryScreen
 import app.homeflix.tv.feature.player.PlayerApi
 import app.homeflix.tv.feature.player.PlayerGateway
-import app.homeflix.tv.feature.player.PlayerScreen
-import app.homeflix.tv.feature.profile.ProfileDetails
-import app.homeflix.tv.feature.profile.ProfileScreen
-import app.homeflix.tv.feature.profile.profileServerAddress
+import app.homeflix.tv.feature.search.SearchApi
+import app.homeflix.tv.feature.search.SearchGateway
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val PROFILE_IMAGE_QUALITY = 90
-
-private sealed interface AuthenticatedDestination {
-    data object Home : AuthenticatedDestination
-
-    data class Library(
-        val library: LibrarySummary,
-    ) : AuthenticatedDestination
-
-    data object Profile : AuthenticatedDestination
-}
 
 @Composable
 internal fun AuthenticatedContent(
@@ -56,6 +42,7 @@ internal fun AuthenticatedContent(
     detailGateway: DetailGateway?,
     ioDispatcher: CoroutineDispatcher,
     onChangeServer: () -> Unit = {},
+    searchGateway: SearchGateway? = null,
 ) {
     var session by remember(runtime, restoredSession) { mutableStateOf(restoredSession) }
     val scope = rememberCoroutineScope()
@@ -81,6 +68,7 @@ internal fun AuthenticatedContent(
         homeGateway = homeGateway,
         libraryGateway = libraryGateway,
         detailGateway = detailGateway,
+        searchGateway = searchGateway,
         ioDispatcher = ioDispatcher,
         onChangeServer = onChangeServer,
         onSignOut = {
@@ -99,11 +87,13 @@ private fun SignedInContent(
     homeGateway: HomeGateway?,
     libraryGateway: LibraryGateway?,
     detailGateway: DetailGateway?,
+    searchGateway: SearchGateway?,
     ioDispatcher: CoroutineDispatcher,
     onChangeServer: () -> Unit,
     onSignOut: () -> Unit,
 ) {
-    val gateways = rememberGateways(runtime, session, homeGateway, libraryGateway, detailGateway, ioDispatcher)
+    val gateways =
+        rememberGateways(runtime, session, homeGateway, libraryGateway, detailGateway, searchGateway, ioDispatcher)
     var detailStack by remember(session) { mutableStateOf(emptyList<String>()) }
     val openDetail: (String) -> Unit = { itemId -> detailStack = detailStack + itemId }
     var playerLaunch by remember(session) { mutableStateOf<PlayerLaunch?>(null) }
@@ -114,8 +104,7 @@ private fun SignedInContent(
     var homeCache by remember(session) { mutableStateOf<HomeContent?>(null) }
     val viewer = runtime.viewer(session)
 
-    val activeLaunch = playerLaunch
-    if (activeLaunch != null) {
+    playerLaunch?.let { activeLaunch ->
         PlayerDestination(
             gateway = gateways.player,
             mediaRequestHeaders = gateways.mediaRequestHeaders,
@@ -127,8 +116,7 @@ private fun SignedInContent(
         return
     }
 
-    val activeDetailItem = detailStack.lastOrNull()
-    if (activeDetailItem != null) {
+    detailStack.lastOrNull()?.let { activeDetailItem ->
         DetailDestination(
             gateway = gateways.detail,
             userId = session.userId,
@@ -155,6 +143,7 @@ private fun SignedInContent(
         libraries = libraries,
         homeGateway = gateways.home,
         libraryGateway = gateways.library,
+        searchGateway = gateways.search,
         ioDispatcher = ioDispatcher,
         homeCache = homeCache,
         onHomeContentLoaded = { content -> homeCache = content },
@@ -177,35 +166,11 @@ private fun rememberLibraries(
     return libraries
 }
 
-private data class PlayerLaunch(
-    val itemId: String,
-    val fromStart: Boolean,
-)
-
-@Composable
-private fun PlayerDestination(
-    gateway: PlayerGateway,
-    mediaRequestHeaders: Map<String, String>,
-    server: String,
-    userId: String,
-    launch: PlayerLaunch,
-    onExit: () -> Unit,
-) {
-    PlayerScreen(
-        gateway = gateway,
-        mediaRequestHeaders = mediaRequestHeaders,
-        baseUrl = server,
-        userId = userId,
-        itemId = launch.itemId,
-        fromStart = launch.fromStart,
-        onExit = onExit,
-    )
-}
-
 private class SignedInGateways(
     val home: HomeGateway,
     val library: LibraryGateway,
     val detail: DetailGateway,
+    val search: SearchGateway,
     val player: PlayerGateway,
     val mediaRequestHeaders: Map<String, String>,
 )
@@ -217,6 +182,7 @@ private fun rememberGateways(
     homeGateway: HomeGateway?,
     libraryGateway: LibraryGateway?,
     detailGateway: DetailGateway?,
+    searchGateway: SearchGateway?,
     ioDispatcher: CoroutineDispatcher,
 ): SignedInGateways {
     val client =
@@ -227,45 +193,16 @@ private fun rememberGateways(
         remember(runtime, session, ioDispatcher) {
             playbackClient(runtime, session, ioDispatcher)
         }
-    return remember(runtime, client, playerClient, homeGateway, libraryGateway, detailGateway) {
+    return remember(runtime, client, playerClient, homeGateway, libraryGateway, detailGateway, searchGateway) {
         SignedInGateways(
             home = homeGateway ?: HomeApi(baseUrl = runtime.server, client = client),
             library = libraryGateway ?: LibraryApi(baseUrl = runtime.server, client = client),
             detail = detailGateway ?: DetailApi(baseUrl = runtime.server, client = client),
+            search = searchGateway ?: SearchApi(baseUrl = runtime.server, client = client),
             player = PlayerApi(baseUrl = runtime.server, client = playerClient),
             mediaRequestHeaders = playerClient.mediaRequestHeaders,
         )
     }
-}
-
-@Composable
-private fun DetailDestination(
-    gateway: DetailGateway,
-    userId: String,
-    itemId: String,
-    viewer: HomeViewer,
-    libraries: List<LibrarySummary>,
-    onBack: () -> Unit,
-    onDestinationSelected: (AuthenticatedDestination) -> Unit,
-    onMediaSelected: (String) -> Unit,
-    onPlaySelected: (String) -> Unit,
-    onRestartSelected: (String) -> Unit,
-) {
-    val navigation = DestinationNavigation(viewer, onDestinationSelected)
-    BackHandler(onBack = onBack)
-    DetailScreen(
-        gateway = gateway,
-        userId = userId,
-        itemId = itemId,
-        profile = navigation.profile,
-        libraries = libraries,
-        onHomeSelected = navigation.onHomeSelected,
-        onLibrarySelected = navigation.onLibrarySelected,
-        onProfileSelected = { onDestinationSelected(AuthenticatedDestination.Profile) },
-        onMediaSelected = onMediaSelected,
-        onPlaySelected = onPlaySelected,
-        onRestartSelected = onRestartSelected,
-    )
 }
 
 @Composable
@@ -277,6 +214,7 @@ private fun BaseDestination(
     libraries: List<LibrarySummary>,
     homeGateway: HomeGateway,
     libraryGateway: LibraryGateway,
+    searchGateway: SearchGateway,
     ioDispatcher: CoroutineDispatcher,
     homeCache: HomeContent?,
     onHomeContentLoaded: (HomeContent) -> Unit,
@@ -295,6 +233,7 @@ private fun BaseDestination(
                 onProfileSelected = { onDestinationSelected(AuthenticatedDestination.Profile) },
                 libraries = libraries,
                 onLibrarySelected = navigation.onLibrarySelected,
+                onSearchSelected = navigation.onSearchSelected,
                 cachedContent = homeCache,
                 onContentLoaded = onHomeContentLoaded,
             )
@@ -313,30 +252,29 @@ private fun BaseDestination(
                 onLibrarySelected = navigation.onLibrarySelected,
                 onMediaSelected = onMediaSelected,
                 onProfileSelected = { onDestinationSelected(AuthenticatedDestination.Profile) },
+                onSearchSelected = navigation.onSearchSelected,
             )
         }
 
-        AuthenticatedDestination.Profile -> {
-            BackHandler {
-                onDestinationSelected(AuthenticatedDestination.Home)
-            }
-            ProfileScreen(
-                details =
-                    ProfileDetails(
-                        name = viewer.name,
-                        avatarUrl = viewer.avatarUrl,
-                        serverAddress = profileServerAddress(runtime.server),
-                        appVersion = BuildConfig.VERSION_NAME,
-                    ),
-                profile = navigation.profile,
+        AuthenticatedDestination.Search ->
+            SearchDestination(
+                gateway = searchGateway,
+                userId = userId,
                 libraries = libraries,
-                onHomeSelected = navigation.onHomeSelected,
-                onLibrarySelected = navigation.onLibrarySelected,
-                onSwitchProfile = onSignOut,
-                onChangeServer = onChangeServer,
-                ioDispatcher = ioDispatcher,
+                navigation = navigation,
+                onMediaSelected = onMediaSelected,
             )
-        }
+
+        AuthenticatedDestination.Profile ->
+            ProfileDestination(
+                runtime = runtime,
+                viewer = viewer,
+                libraries = libraries,
+                navigation = navigation,
+                ioDispatcher = ioDispatcher,
+                onChangeServer = onChangeServer,
+                onSignOut = onSignOut,
+            )
     }
 }
 
@@ -370,14 +308,3 @@ private fun AppRuntime.viewer(session: StoredSession): HomeViewer =
                     "?tag=$imageTag&quality=$PROFILE_IMAGE_QUALITY"
             },
     )
-
-private class DestinationNavigation(
-    viewer: HomeViewer,
-    private val onDestinationSelected: (AuthenticatedDestination) -> Unit,
-) {
-    val profile = TvNavProfile(name = viewer.name, avatarUrl = viewer.avatarUrl)
-    val onHomeSelected = { onDestinationSelected(AuthenticatedDestination.Home) }
-    val onLibrarySelected = { library: LibrarySummary ->
-        onDestinationSelected(AuthenticatedDestination.Library(library))
-    }
-}

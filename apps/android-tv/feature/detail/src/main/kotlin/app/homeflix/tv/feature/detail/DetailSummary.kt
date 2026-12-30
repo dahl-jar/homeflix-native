@@ -13,16 +13,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Theaters
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -40,7 +36,6 @@ import app.homeflix.tv.core.designsystem.TvFocusSurface
 @Composable
 internal fun DetailSummary(
     content: DetailContent,
-    playFocusRequester: FocusRequester,
     onPlaySelected: (String) -> Unit,
     onRestartSelected: (String) -> Unit,
     onPlayFocused: () -> Unit,
@@ -51,6 +46,7 @@ internal fun DetailSummary(
             text = item.name,
             color = HomeflixColors.OnBackground,
             fontSize = TITLE_FONT_SIZE,
+            lineHeight = TITLE_LINE_HEIGHT,
             fontWeight = FontWeight.Bold,
             maxLines = TITLE_MAX_LINES,
             overflow = TextOverflow.Ellipsis,
@@ -69,7 +65,7 @@ internal fun DetailSummary(
             Spacer(Modifier.height(CHIP_OVERVIEW_SPACING))
             Text(
                 text = overview,
-                color = HomeflixColors.Muted,
+                color = HomeflixColors.OnBackground,
                 fontSize = OVERVIEW_FONT_SIZE,
                 lineHeight = OVERVIEW_LINE_HEIGHT,
                 maxLines = OVERVIEW_MAX_LINES,
@@ -80,7 +76,6 @@ internal fun DetailSummary(
         Spacer(Modifier.height(PLAY_TOP_SPACING))
         DetailActionsRow(
             item = item,
-            playFocusRequester = playFocusRequester,
             onPlaySelected = onPlaySelected,
             onRestartSelected = onRestartSelected,
             onPlayFocused = onPlayFocused,
@@ -91,7 +86,6 @@ internal fun DetailSummary(
 @Composable
 private fun DetailActionsRow(
     item: MediaItem,
-    playFocusRequester: FocusRequester,
     onPlaySelected: (String) -> Unit,
     onRestartSelected: (String) -> Unit,
     onPlayFocused: () -> Unit,
@@ -106,18 +100,16 @@ private fun DetailActionsRow(
             onClick = { onPlaySelected(item.id) },
             modifier =
                 Modifier
-                    .focusRequester(playFocusRequester)
                     .onFocusChanged { focusState ->
                         if (focusState.isFocused) {
                             onPlayFocused()
                         }
                     },
         )
-        ActionButton(label = "Trailer", icon = Icons.Filled.Theaters)
-        ActionButton(label = "Mark Played", icon = Icons.Filled.CheckCircle)
         ActionButton(
             label = "Restart",
             icon = Icons.Filled.Refresh,
+            onFocused = onPlayFocused,
             onClick = { onRestartSelected(item.id) },
         )
     }
@@ -127,12 +119,17 @@ private fun DetailActionsRow(
 private fun ActionButton(
     label: String,
     icon: ImageVector,
-    onClick: () -> Unit = {},
+    onFocused: () -> Unit,
+    onClick: () -> Unit,
 ) {
     TvFocusSurface(
         contentDescription = label,
         onClick = onClick,
         appearance = TvFocusAppearance(shape = RoundedCornerShape(BUTTON_CORNER_RADIUS)),
+        modifier =
+            Modifier.onFocusChanged { focusState ->
+                if (focusState.isFocused) onFocused()
+            },
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -144,7 +141,7 @@ private fun ActionButton(
             Image(
                 imageVector = icon,
                 contentDescription = null,
-                colorFilter = ColorFilter.tint(HomeflixColors.Muted),
+                colorFilter = ColorFilter.tint(HomeflixColors.OnBackground),
                 modifier = Modifier.size(ACTION_ICON_SIZE),
             )
             Spacer(Modifier.height(ACTION_ICON_SPACING))
@@ -270,10 +267,11 @@ private val BUTTON_VERTICAL_PADDING = 13.dp
 private val ACTION_SPACING = 10.dp
 private val ACTION_HORIZONTAL_PADDING = 14.dp
 private val ACTION_VERTICAL_PADDING = 6.dp
-private val ACTION_ICON_SIZE = 20.dp
+private val ACTION_ICON_SIZE = 22.dp
 private val ACTION_ICON_SPACING = 4.dp
-private val ACTION_FONT_SIZE = 11.sp
+private val ACTION_FONT_SIZE = 13.sp
 private val TITLE_FONT_SIZE = 40.sp
+private val TITLE_LINE_HEIGHT = 46.sp
 private val CHIP_FONT_SIZE = 13.sp
 private val OVERVIEW_FONT_SIZE = 15.sp
 private val OVERVIEW_LINE_HEIGHT = 22.sp

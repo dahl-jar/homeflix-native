@@ -13,6 +13,8 @@ internal object HomeHeroMetadata {
     private const val MINUTES_PER_HOUR = 60L
     private const val TENTHS_SCALE = 10
     private const val EPISODE_TYPE = "Episode"
+    private const val SERIES_TYPE = "Series"
+    private const val MOVIE_TYPE = "Movie"
     private val ENDS_AT_FORMATTER = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 
     fun segments(
@@ -30,6 +32,13 @@ internal object HomeHeroMetadata {
         }
 
     fun communityRatingLabel(item: MediaItem): String? = item.communityRating?.let(::formatRating)
+
+    fun typeLabel(item: MediaItem): String? =
+        when (item.type) {
+            SERIES_TYPE, EPISODE_TYPE -> "SERIES"
+            MOVIE_TYPE -> "MOVIE"
+            else -> null
+        }
 
     private fun formatRating(rating: Float): String {
         val tenths = (rating * TENTHS_SCALE).roundToInt()

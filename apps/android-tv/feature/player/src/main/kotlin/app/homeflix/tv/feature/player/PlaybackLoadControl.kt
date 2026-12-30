@@ -1,0 +1,17 @@
+package app.homeflix.tv.feature.player
+
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
+
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun playbackLoadControl(budget: PlaybackBufferBudget): DefaultLoadControl =
+    DefaultLoadControl
+        .Builder()
+        .setBufferDurationsMs(
+            PlaybackMemoryBudget.MINIMUM_BUFFER_MS,
+            PlaybackMemoryBudget.MAXIMUM_BUFFER_MS,
+            PlaybackMemoryBudget.BUFFER_FOR_PLAYBACK_MS,
+            PlaybackMemoryBudget.BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+        ).setTargetBufferBytes(budget.targetBufferBytes)
+        .setPrioritizeTimeOverSizeThresholds(false)
+        .build()

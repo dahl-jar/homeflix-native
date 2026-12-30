@@ -9,6 +9,23 @@ import org.junit.jupiter.api.Test
 
 class LibraryApiTest {
     @Test
+    fun `should load page into pager`() =
+        runBlocking {
+            val client = LibraryRecordingClient()
+            val api = LibraryApi(baseUrl = "http://server", client = client)
+            val pager = LibraryPager()
+
+            val content = loadPage(api, "user-one", "movies-view", LibraryFilterSelection(), pager)
+
+            val recorded = client.requests.single()
+            assertEquals("0", recorded.query["startIndex"])
+            assertEquals("100", recorded.query["limit"])
+            assertEquals(listOf("movie-one", "movie-two"), content?.items?.map(MediaItem::id))
+            assertEquals(214, content?.total)
+            assertEquals(2, pager.nextStartIndex())
+        }
+
+    @Test
     fun `should query items with filters`() =
         runBlocking {
             val client = LibraryRecordingClient()
@@ -34,8 +51,8 @@ class LibraryApiTest {
                     "fields" to "PrimaryImageAspectRatio",
                     "startIndex" to "100",
                     "limit" to "100",
-                    "sortBy" to "CommunityRating",
-                    "sortOrder" to "Descending",
+                    "sortBy" to "CommunityRating,SortName,ProductionYear",
+                    "sortOrder" to "Descending,Ascending,Ascending",
                     "genres" to "Drama",
                 ),
                 recorded.query,
