@@ -54,6 +54,7 @@ test('should publish a verified signed Android TV release', async () => {
     const workflow = await readFile(ANDROID_TV_WORKFLOW_URL, 'utf8');
     const releaseJob = job(workflow, 'release');
 
+    assert.match(releaseJob, /if: github\.ref == 'refs\/heads\/main'/);
     assert.match(releaseJob, /permissions:\n      contents: write/);
     assert.match(releaseJob, /ANDROID_TV_KEYSTORE_BASE64/);
     assert.match(releaseJob, /ANDROID_TV_KEYSTORE_PASSWORD/);

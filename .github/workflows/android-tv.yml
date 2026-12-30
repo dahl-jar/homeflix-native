@@ -6,6 +6,10 @@ on:
     paths:
       - "apps/android-tv/**"
       - ".github/workflows/android-tv.yml"
+  pull_request:
+    paths:
+      - "apps/android-tv/**"
+      - ".github/workflows/android-tv.yml"
   workflow_dispatch:
 
 permissions:
@@ -13,7 +17,6 @@ permissions:
 
 jobs:
   check:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
