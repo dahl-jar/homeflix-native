@@ -21,6 +21,8 @@ class NativeAudioSelectionTest {
 
         assertEquals(NativeAudioStep.Waiting, selection.evaluate(Tracks.EMPTY))
         assertTrue(selection.pending)
+        assertEquals(NativeAudioStep.Unavailable(1, 0), selection.evaluate(Tracks.EMPTY, ready = true))
+        assertFalse(selection.pending)
     }
 
     @Test

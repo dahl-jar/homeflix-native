@@ -11,10 +11,13 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioCapabilities
+import kotlin.math.roundToInt
 
 private const val AFTKRT_MODEL = "AFTKRT"
 private const val AFTKRT_HEVC_MAX_BITRATE = 35_000_000
 private const val AFTKRT_HEVC_MAX_FRAME_RATE = 60
+private const val UHD_WIDTH = 3_840
+private const val UHD_HEIGHT = 2_160
 
 private fun mimeCodecNames(): Map<String, String> =
     buildMap {
@@ -83,20 +86,30 @@ private fun probeVideoDecoders(
     decoders: List<MediaCodecInfo>,
     mimeCodecNames: Map<String, String>,
 ): List<VideoDecoderCapability> =
+    mergeDecoders(
+        decoders
+            .flatMap { decoder ->
+                decoder.supportedTypes.mapNotNull { type ->
+                    mimeCodecNames[type.lowercase()]?.let { codec -> decoderCapability(decoder, type, codec) }
+                }
+            },
+        Build.MODEL,
+    )
+
+internal fun mergeDecoders(
+    decoders: List<VideoDecoderCapability>,
+    model: String,
+): List<VideoDecoderCapability> =
     decoders
-        .flatMap { decoder ->
-            decoder.supportedTypes.mapNotNull { type ->
-                mimeCodecNames[type.lowercase()]?.let { codec -> decoderCapability(decoder, type, codec) }
-            }
-        }.groupBy(VideoDecoderCapability::codec)
-        .map { (codec, capabilities) ->
-            VideoDecoderCapability(
-                codec = codec,
-                maxWidth = capabilities.maxOf(VideoDecoderCapability::maxWidth),
-                maxHeight = capabilities.maxOf(VideoDecoderCapability::maxHeight),
-                maxFrameRate = capabilities.maxOf(VideoDecoderCapability::maxFrameRate),
-                maxBitrate = capabilities.maxOf(VideoDecoderCapability::maxBitrate),
-            ).applyDeviceQuirks()
+        .groupBy(VideoDecoderCapability::codec)
+        .values
+        .map { capabilities ->
+            capabilities
+                .maxWith(
+                    compareBy<VideoDecoderCapability> { it.maxWidth.toLong() * it.maxHeight }
+                        .thenBy { it.maxFrameRate }
+                        .thenBy { it.maxBitrate },
+                ).applyDeviceQuirks(model)
         }
 
 private fun decoderCapability(
@@ -106,20 +119,30 @@ private fun decoderCapability(
 ): VideoDecoderCapability? =
     runCatching {
         val video = decoder.getCapabilitiesForType(type).videoCapabilities ?: return null
+        val width = video.supportedWidths.upper
+        val height = video.getSupportedHeightsFor(width).upper
         VideoDecoderCapability(
             codec = codec,
-            maxWidth = video.supportedWidths.upper,
-            maxHeight = video.supportedHeights.upper,
-            maxFrameRate = video.supportedFrameRates.upper.toInt(),
+            maxWidth = width,
+            maxHeight = height,
+            maxFrameRate = frameRate(video, minOf(width, UHD_WIDTH), minOf(height, UHD_HEIGHT)),
             maxBitrate = video.bitrateRange.upper,
+            hdFrameRate = frameRate(video, minOf(width, HD_WIDTH), minOf(height, HD_HEIGHT)),
         )
     }.getOrNull()
 
-private fun VideoDecoderCapability.applyDeviceQuirks(): VideoDecoderCapability =
-    if (Build.MODEL == AFTKRT_MODEL && codec == "hevc") {
+private fun frameRate(
+    video: MediaCodecInfo.VideoCapabilities,
+    width: Int,
+    height: Int,
+): Int = video.getSupportedFrameRatesFor(width, height).upper.roundToInt()
+
+private fun VideoDecoderCapability.applyDeviceQuirks(model: String): VideoDecoderCapability =
+    if (model == AFTKRT_MODEL && codec == "hevc") {
         copy(
             maxFrameRate = minOf(maxFrameRate, AFTKRT_HEVC_MAX_FRAME_RATE),
             maxBitrate = minOf(maxBitrate, AFTKRT_HEVC_MAX_BITRATE),
+            hdFrameRate = minOf(hdFrameRate, AFTKRT_HEVC_MAX_FRAME_RATE),
         )
     } else {
         this

@@ -27,7 +27,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
@@ -79,7 +78,7 @@ internal fun SearchField(
         },
         modifier =
             modifier
-                .onPreInterceptKeyBeforeSoftKeyboard(keyboard::intercept)
+                .onPreInterceptKeyBeforeSoftKeyboard { keyboard.intercept(it.key, it.type) }
                 .onFocusChanged { focusState ->
                     isFocused = focusState.isFocused
                     if (focusState.isFocused) keyboard.show() else keyboard.hide()
@@ -87,7 +86,7 @@ internal fun SearchField(
     )
 }
 
-private class SearchKeyboard {
+internal class SearchKeyboard {
     var controller: SoftwareKeyboardController? = null
     private var open = false
 
@@ -101,12 +100,15 @@ private class SearchKeyboard {
         controller?.hide()
     }
 
-    fun intercept(event: KeyEvent): Boolean {
-        if (event.key == Key.Back && open) {
-            if (event.type == KeyEventType.KeyDown) hide()
+    fun intercept(
+        key: Key,
+        type: KeyEventType,
+    ): Boolean {
+        if (key == Key.Back && open) {
+            if (type == KeyEventType.KeyDown) hide()
             return true
         }
-        if (event.key == Key.Enter || event.key == Key.DirectionCenter) {
+        if (key == Key.Enter || key == Key.DirectionCenter) {
             open = true
         }
         return false

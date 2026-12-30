@@ -3,6 +3,7 @@ package app.homeflix.tv.feature.home
 import app.homeflix.tv.core.catalog.CatalogContract
 import app.homeflix.tv.core.catalog.LibrarySummary
 import app.homeflix.tv.core.catalog.MediaItem
+import app.homeflix.tv.core.catalog.RecommendationLoader
 import app.homeflix.tv.core.network.JsonApiClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -31,7 +32,6 @@ class HomeApi(
                                 id = HomePolicy.CONTINUE_RAIL_ID,
                                 title = "Continue watching",
                                 items = resume,
-                                variant = HomeRailVariant.Poster,
                             ),
                         )
                     }
@@ -44,39 +44,15 @@ class HomeApi(
             )
         }
 
-    private suspend fun fetchFeatured(userId: String): List<MediaItem> {
-        val recommendations =
-            HomeContract.recommendations(
-                json,
-                client.get("/HomeFlix/Recommendations"),
-            )
-        val ids =
-            recommendations
-                .sortedBy(HomeRecommendation::rank)
-                .take(FEATURED_LIMIT)
-                .map(HomeRecommendation::itemId)
-        if (ids.isEmpty()) return emptyList()
-
-        val items =
-            CatalogContract.items(
-                json = json,
-                baseUrl = baseUrl,
-                payload =
-                    client.get(
-                        path = "/Items",
-                        query =
-                            mapOf(
-                                "userId" to userId,
-                                "ids" to ids.joinToString(","),
-                                "enableImages" to "true",
-                                "enableUserData" to "true",
-                                "enableTotalRecordCount" to "false",
-                                "fields" to "Overview",
-                            ),
-                    ),
-            )
-        return HomePolicy.rankFeatured(recommendations, items.associateBy(MediaItem::id))
-    }
+    private suspend fun fetchFeatured(userId: String): List<MediaItem> =
+        RecommendationLoader(json, baseUrl, client::get).load(
+            userId = userId,
+            decode = { HomeContract.recommendations(json, it) },
+            rankedIds = { entries ->
+                entries.sortedBy(HomeRecommendation::rank).take(FEATURED_LIMIT).map(HomeRecommendation::itemId)
+            },
+            rank = HomePolicy::rankFeatured,
+        )
 
     private suspend fun fetchResume(userId: String): List<MediaItem> =
         CatalogContract.items(
@@ -151,7 +127,6 @@ class HomeApi(
             id = view.id,
             title = "Recently added in ${view.name}",
             items = items,
-            variant = HomeRailVariant.Poster,
         )
     }
 

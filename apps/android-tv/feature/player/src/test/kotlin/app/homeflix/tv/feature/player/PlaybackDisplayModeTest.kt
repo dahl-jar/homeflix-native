@@ -1,5 +1,6 @@
 package app.homeflix.tv.feature.player
 
+import androidx.media3.common.Player
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
@@ -49,9 +50,14 @@ class PlaybackDisplayModeTest {
         val controller = PlaybackDisplayModeController(7, current, listOf(current, cinema), requests::add)
         controller.match(24f)
         controller.match(24f)
-        controller.restore()
-        controller.restore()
+        controller.playbackState(Player.STATE_READY)
+        assertEquals(listOf(3), requests)
+        controller.playbackState(Player.STATE_ENDED)
         assertEquals(listOf(3, 7), requests)
+        controller.close()
+        controller.match(24f)
+        controller.close()
+        assertEquals(listOf(3, 7, 3, 7), requests)
     }
 
     @Test

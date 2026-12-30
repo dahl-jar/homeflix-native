@@ -7,16 +7,10 @@ data class HomeRecommendation(
     val rank: Int,
 )
 
-enum class HomeRailVariant {
-    Poster,
-    Landscape,
-}
-
 data class HomeRail(
     val id: String,
     val title: String,
     val items: List<MediaItem>,
-    val variant: HomeRailVariant,
 )
 
 data class HomeContent(

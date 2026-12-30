@@ -59,10 +59,11 @@ fun tvDeviceProfile(capabilities: TvMediaCapabilities): JsonObject =
                         }
                         limitCondition("Width", decoder.maxWidth)
                         limitCondition("Height", decoder.maxHeight)
-                        limitCondition("VideoFramerate", decoder.maxFrameRate)
+                        limitCondition("VideoFramerate", decoder.hdFrameRate)
                         limitCondition("VideoBitrate", decoder.maxBitrate)
                     }
                 }
+                if (decoder.maxFrameRate < decoder.hdFrameRate) largeVideoProfile(decoder)
             }
             directAudioCodecs(capabilities).forEach { codec ->
                 addJsonObject {
@@ -91,27 +92,45 @@ private fun videoRangeTypes(
         if (capabilities.displayHdr10Plus) add("HDR10Plus")
         if (capabilities.displayHlg) add("HLG")
         if (capabilities.displayDolbyVision) {
-            add("DOVIWithSDR")
-            if (DOLBY_VISION_PROFILE_5 in capabilities.dolbyVisionProfiles) add("DOVI")
-            if (DOLBY_VISION_PROFILE_8 in capabilities.dolbyVisionProfiles) {
-                if (capabilities.displayHdr10) add("DOVIWithHDR10")
-                if (capabilities.displayHlg) add("DOVIWithHLG")
-                if (capabilities.displayHdr10Plus) add("DOVIWithHDR10Plus")
-            }
-            if (DOLBY_VISION_PROFILE_7 in capabilities.dolbyVisionProfiles) {
-                add("DOVIWithEL")
-                if (capabilities.displayHdr10Plus) add("DOVIWithELHDR10Plus")
-            }
+            addDolbyRanges(capabilities)
         }
     }.distinct()
+}
+
+private fun MutableList<String>.addDolbyRanges(capabilities: TvMediaCapabilities) {
+    add("DOVIWithSDR")
+    if (DOLBY_VISION_PROFILE_5 in capabilities.dolbyVisionProfiles) add("DOVI")
+    if (DOLBY_VISION_PROFILE_8 in capabilities.dolbyVisionProfiles) {
+        if (capabilities.displayHdr10) add("DOVIWithHDR10")
+        if (capabilities.displayHlg) add("DOVIWithHLG")
+        if (capabilities.displayHdr10Plus) add("DOVIWithHDR10Plus")
+    }
+    if (DOLBY_VISION_PROFILE_7 in capabilities.dolbyVisionProfiles) {
+        add("DOVIWithEL")
+        if (capabilities.displayHdr10Plus) add("DOVIWithELHDR10Plus")
+    }
+}
+
+private fun kotlinx.serialization.json.JsonArrayBuilder.largeVideoProfile(decoder: VideoDecoderCapability) {
+    addJsonObject {
+        put("Type", "Video")
+        put("Codec", decoder.codec)
+        putJsonArray("ApplyConditions") {
+            limitCondition("Width", HD_WIDTH + 1, "GreaterThanEqual")
+        }
+        putJsonArray("Conditions") {
+            limitCondition("VideoFramerate", decoder.maxFrameRate)
+        }
+    }
 }
 
 private fun kotlinx.serialization.json.JsonArrayBuilder.limitCondition(
     property: String,
     value: Int,
+    comparison: String = "LessThanEqual",
 ) {
     addJsonObject {
-        put("Condition", "LessThanEqual")
+        put("Condition", comparison)
         put("Property", property)
         put("Value", value.toString())
         put("IsRequired", true)

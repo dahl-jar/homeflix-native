@@ -155,7 +155,9 @@ class PlaybackNegotiator(
         if (playbackInfo.errorCode != null || playbackInfo.mediaSources.isEmpty()) {
             throw NoCompatibleSourceException()
         }
-        return resolvedAttempt(playbackInfo)
+        val resolved = resolvedAttempt(playbackInfo)
+        if (resolved.mediaSource.id in request.excludedSourceIds) throw NoCompatibleSourceException()
+        return resolved
     }
 
     private fun resolvedAttempt(playbackInfo: PlaybackInfoResult): PlaybackResolution {

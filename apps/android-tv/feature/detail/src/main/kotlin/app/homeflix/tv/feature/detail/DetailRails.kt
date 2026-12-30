@@ -104,7 +104,7 @@ private fun CastCard(person: CastMember) {
     ) {
         TvFocusSurface(
             contentDescription = person.name,
-            onClick = {},
+            onClick = null,
             appearance = TvFocusAppearance(shape = CircleShape),
             modifier = Modifier.size(CAST_IMAGE_SIZE),
         ) {

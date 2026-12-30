@@ -134,20 +134,8 @@ private fun MutableList<String>.addFormatDimensions(
 internal fun sourceErrorDetails(cause: Throwable?): Map<String, Any> {
     val causes = generateSequence(cause) { it.cause }.take(MAX_CAUSE_DEPTH).toList()
     val http = causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
-    val category =
-        when {
-            http != null -> "http"
-            causes.any { it is EOFException } -> "end_of_input"
-            causes.any { it is ParserException } -> "parser"
-            causes.any { it is SocketTimeoutException } -> "network_timeout"
-            causes.any { it is UnknownHostException } -> "dns"
-            causes.any { it is SSLException } -> "tls"
-            causes.any { it is SocketException } -> "socket"
-            causes.any { it is IOException } -> "io"
-            else -> "unknown"
-        }
     return buildMap {
-        put("sourceCause", category)
+        put("sourceCause", sourceCategory(causes))
         if (http != null) put("httpStatus", http.responseCode)
         val transport = causes.filterIsInstance<HttpDataSource.HttpDataSourceException>().firstOrNull()
         if (transport != null) {
@@ -159,6 +147,20 @@ internal fun sourceErrorDetails(cause: Throwable?): Map<String, Any> {
         if (causes.isNotEmpty()) put("causeTypes", causes.joinToString(">", transform = ::sourceCauseName))
     }
 }
+
+@androidx.annotation.OptIn(UnstableApi::class)
+private fun sourceCategory(causes: List<Throwable>): String =
+    when {
+        causes.any { it is HttpDataSource.InvalidResponseCodeException } -> "http"
+        causes.any { it is EOFException } -> "end_of_input"
+        causes.any { it is ParserException } -> "parser"
+        causes.any { it is SocketTimeoutException } -> "network_timeout"
+        causes.any { it is UnknownHostException } -> "dns"
+        causes.any { it is SSLException } -> "tls"
+        causes.any { it is SocketException } -> "socket"
+        causes.any { it is IOException } -> "io"
+        else -> "unknown"
+    }
 
 private fun safeIoReason(causes: List<Throwable>): String? {
     for (cause in causes) {

@@ -16,16 +16,19 @@ import app.homeflix.tv.feature.detail.DetailApi
 import app.homeflix.tv.feature.detail.DetailGateway
 import app.homeflix.tv.feature.home.HomeApi
 import app.homeflix.tv.feature.home.HomeContent
+import app.homeflix.tv.feature.home.HomeFocus
 import app.homeflix.tv.feature.home.HomeGateway
 import app.homeflix.tv.feature.home.HomeScreen
 import app.homeflix.tv.feature.home.HomeViewer
 import app.homeflix.tv.feature.library.LibraryApi
 import app.homeflix.tv.feature.library.LibraryGateway
 import app.homeflix.tv.feature.library.LibraryScreen
+import app.homeflix.tv.feature.library.LibrarySession
 import app.homeflix.tv.feature.player.PlayerApi
 import app.homeflix.tv.feature.player.PlayerGateway
 import app.homeflix.tv.feature.search.SearchApi
 import app.homeflix.tv.feature.search.SearchGateway
+import app.homeflix.tv.feature.search.SearchSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.launch
@@ -101,7 +104,7 @@ private fun SignedInContent(
     var destination by remember(session) {
         mutableStateOf<AuthenticatedDestination>(AuthenticatedDestination.Home)
     }
-    var homeCache by remember(session) { mutableStateOf<HomeContent?>(null) }
+    val browse = remember(session) { BrowseSession() }
     val viewer = runtime.viewer(session)
 
     playerLaunch?.let { activeLaunch ->
@@ -145,8 +148,7 @@ private fun SignedInContent(
         libraryGateway = gateways.library,
         searchGateway = gateways.search,
         ioDispatcher = ioDispatcher,
-        homeCache = homeCache,
-        onHomeContentLoaded = { content -> homeCache = content },
+        browse = browse,
         onDestinationSelected = { selected -> destination = selected },
         onMediaSelected = openDetail,
         onChangeServer = onChangeServer,
@@ -164,6 +166,13 @@ private fun rememberLibraries(
         libraries = loadLibraries(gateway, userId)
     }
     return libraries
+}
+
+private class BrowseSession {
+    val libraries = mutableMapOf<String, LibrarySession>()
+    val home = HomeFocus()
+    val search = SearchSession()
+    var cache: HomeContent? = null
 }
 
 private class SignedInGateways(
@@ -216,8 +225,7 @@ private fun BaseDestination(
     libraryGateway: LibraryGateway,
     searchGateway: SearchGateway,
     ioDispatcher: CoroutineDispatcher,
-    homeCache: HomeContent?,
-    onHomeContentLoaded: (HomeContent) -> Unit,
+    browse: BrowseSession,
     onDestinationSelected: (AuthenticatedDestination) -> Unit,
     onMediaSelected: (String) -> Unit,
     onChangeServer: () -> Unit,
@@ -227,6 +235,7 @@ private fun BaseDestination(
     when (destination) {
         AuthenticatedDestination.Home ->
             HomeScreen(
+                focus = browse.home,
                 gateway = homeGateway,
                 viewer = viewer,
                 onMediaSelected = onMediaSelected,
@@ -234,8 +243,8 @@ private fun BaseDestination(
                 libraries = libraries,
                 onLibrarySelected = navigation.onLibrarySelected,
                 onSearchSelected = navigation.onSearchSelected,
-                cachedContent = homeCache,
-                onContentLoaded = onHomeContentLoaded,
+                cachedContent = browse.cache,
+                onContentLoaded = { browse.cache = it },
             )
 
         is AuthenticatedDestination.Library -> {
@@ -243,6 +252,7 @@ private fun BaseDestination(
                 onDestinationSelected(AuthenticatedDestination.Home)
             }
             LibraryScreen(
+                session = browse.libraries.getOrPut(destination.library.id) { LibrarySession() },
                 gateway = libraryGateway,
                 userId = userId,
                 library = destination.library,
@@ -258,6 +268,7 @@ private fun BaseDestination(
 
         AuthenticatedDestination.Search ->
             SearchDestination(
+                session = browse.search,
                 gateway = searchGateway,
                 userId = userId,
                 libraries = libraries,

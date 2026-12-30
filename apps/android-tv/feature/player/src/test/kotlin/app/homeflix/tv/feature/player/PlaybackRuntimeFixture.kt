@@ -18,6 +18,8 @@ internal class RuntimeFixture(
     var negotiationFailure: Exception? = null
     var initialSubtitleStreamIndex = -1
     var nextBindingFailure: Exception? = null
+    var progressive = false
+    var returnedSource: String? = null
     var audioStreamIndex = 1
     var beforeNegotiation: suspend () -> Unit = {}
     var failNextNegotiation = false
@@ -114,6 +116,16 @@ internal class RuntimeFixture(
                 ),
         )
 
+    suspend fun beginBuffering(): PlayerCallbacks {
+        runtime.start()
+        val callbacks = bindings.single().callbacks
+        callbacks.onPlaybackStateChange(PlaybackEngineState.READY, playWhenReady = true)
+        callbacks.onPlayingChange(true)
+        callbacks.onPlaybackStateChange(PlaybackEngineState.BUFFERING, playWhenReady = true)
+        callbacks.onPlayingChange(false)
+        return callbacks
+    }
+
     suspend fun startPlayingAt(
         positionSeconds: Double,
         durationSeconds: Double,
@@ -144,7 +156,7 @@ internal class RuntimeFixture(
     ): AcceptedPlayback {
         val mediaSource =
             MediaSourceDto(
-                id = request.preferredMediaSourceId ?: "source-${negotiations.size}",
+                id = returnedSource ?: request.preferredMediaSourceId ?: "source-${negotiations.size}",
                 name = "Source",
                 supportsDirectPlay = playMethod == PlayMethod.DIRECT_PLAY,
                 supportsDirectStream = playMethod == PlayMethod.DIRECT_STREAM,
@@ -174,7 +186,12 @@ internal class RuntimeFixture(
         return AcceptedPlayback(
             released = released,
             mediaSource = mediaSource,
-            videoSource = videoSource("http://server", released),
+            videoSource =
+                if (progressive) {
+                    PlayerMediaSource("http://server/remux", false, TimelineMode.SERVER_PRESEEKED)
+                } else {
+                    videoSource("http://server", released)
+                },
             sourceCount = 3,
             startSeconds = request.startTimeTicks.toDouble() / 10_000_000L,
             videoDelivery = null,
@@ -245,10 +262,6 @@ internal class FakeBinding(
         callbacks.onPlayingChange(false)
     }
 
-    override fun seekBy(seconds: Double) {
-        positionSeconds += seconds
-    }
-
     override fun seekTo(seconds: Double) {
         positionSeconds = seconds
     }
@@ -274,6 +287,7 @@ internal class FakeBinding(
 
 internal class CallRecordingSessionGateway : SessionReportGateway {
     val calls = mutableListOf<String>()
+    var beforeStop: suspend () -> Unit = {}
     val stopped = mutableListOf<SessionSnapshot>()
     val progress = mutableListOf<SessionSnapshot>()
 
@@ -297,6 +311,7 @@ internal class CallRecordingSessionGateway : SessionReportGateway {
         snapshot: SessionSnapshot,
     ) {
         calls.add("stop")
+        beforeStop()
         stopped.add(snapshot)
     }
 }

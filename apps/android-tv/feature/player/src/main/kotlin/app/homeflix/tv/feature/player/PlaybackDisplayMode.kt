@@ -1,5 +1,6 @@
 package app.homeflix.tv.feature.player
 
+import androidx.media3.common.Player
 import kotlin.math.abs
 import kotlin.math.round
 
@@ -52,7 +53,11 @@ internal class PlaybackDisplayModeController(
         request(preference)
     }
 
-    fun restore() = request(originalPreference)
+    fun playbackState(state: Int) {
+        if (state == Player.STATE_ENDED) close()
+    }
+
+    fun close() = request(originalPreference)
 
     private fun request(modeId: Int) {
         if (requestedMode == modeId) return

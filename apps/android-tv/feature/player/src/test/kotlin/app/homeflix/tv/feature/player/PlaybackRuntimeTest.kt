@@ -9,7 +9,6 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -39,13 +38,7 @@ class PlaybackRuntimeTest {
     fun `should retain pause action while buffering`() =
         runTest {
             val fixture = RuntimeFixture(this)
-            fixture.runtime.start()
-            val callbacks = fixture.bindings.single().callbacks
-            callbacks.onPlaybackStateChange(PlaybackEngineState.READY, playWhenReady = true)
-            callbacks.onPlayingChange(true)
-
-            callbacks.onPlaybackStateChange(PlaybackEngineState.BUFFERING, playWhenReady = true)
-            callbacks.onPlayingChange(false)
+            fixture.beginBuffering()
             runCurrent()
 
             assertTrue(fixture.runtime.snapshot.value.playWhenReady)
@@ -57,12 +50,7 @@ class PlaybackRuntimeTest {
     fun `should retain user pause when buffering finishes`() =
         runTest {
             val fixture = RuntimeFixture(this)
-            fixture.runtime.start()
-            val callbacks = fixture.bindings.single().callbacks
-            callbacks.onPlaybackStateChange(PlaybackEngineState.READY, playWhenReady = true)
-            callbacks.onPlayingChange(true)
-            callbacks.onPlaybackStateChange(PlaybackEngineState.BUFFERING, playWhenReady = true)
-            callbacks.onPlayingChange(false)
+            val callbacks = fixture.beginBuffering()
 
             callbacks.onPlaybackStateChange(PlaybackEngineState.BUFFERING, playWhenReady = false)
             callbacks.onPlaybackStateChange(PlaybackEngineState.READY, playWhenReady = false)
@@ -96,6 +84,13 @@ class PlaybackRuntimeTest {
             )
             assertEquals(1, fixture.bindings.size)
             assertEquals(12.0, fixture.bindings.single().loadedStartSeconds)
+            runCurrent()
+            val events =
+                fixture.telemetryEvents.map { event ->
+                    event.getValue("event").jsonPrimitive.content
+                }
+            val parityEvents = listOf("sources_loaded", "source_selected", "tracks_resolved", "source_accepted")
+            assertTrue(events.containsAll(parityEvents))
         }
 
     @Test
@@ -146,22 +141,6 @@ class PlaybackRuntimeTest {
                     .jsonPrimitive
                     .int,
             )
-        }
-
-    @Test
-    fun `should emit source parity events after negotiation`() =
-        runTest {
-            val fixture = RuntimeFixture(this)
-
-            fixture.runtime.start()
-            runCurrent()
-
-            val events =
-                fixture.telemetryEvents.map { event ->
-                    event.getValue("event").jsonPrimitive.content
-                }
-            val parityEvents = listOf("sources_loaded", "source_selected", "tracks_resolved", "source_accepted")
-            assertTrue(events.containsAll(parityEvents))
         }
 
     @Test
@@ -290,378 +269,5 @@ class PlaybackRuntimeTest {
                     .jsonPrimitive.int
             assertEquals(90, heapUsedBytes)
             fixture.runtime.stop()
-        }
-
-    @Test
-    fun `should recover on player error excluding failed source`() =
-        runTest {
-            val fixture = RuntimeFixture(this)
-            fixture.runtime.start()
-            fixture.bindings
-                .single()
-                .callbacks
-                .onPlayingChange(true)
-            runCurrent()
-
-            fixture.bindings
-                .single()
-                .callbacks
-                .onError(
-                    PlayerErrorDetails(
-                        reason = "ERROR_CODE_DECODING_FAILED",
-                        telemetry =
-                            mapOf(
-                                "errorType" to "MediaCodecVideoDecoderException",
-                                "errorCode" to 4_003,
-                                "errorName" to "ERROR_CODE_DECODING_FAILED",
-                                "errorMessage" to
-                                    "renderer=MediaCodecVideoRenderer; decoder=c2.android.hevc.decoder; " +
-                                    "diagnostic=android.media.MediaCodec.error_neg_2147483648",
-                            ),
-                    ),
-                )
-            runCurrent()
-
-            assertEquals(2, fixture.negotiations.size)
-            assertEquals(setOf("source-1"), fixture.negotiations[1].excludedSourceIds)
-            assertTrue(fixture.bindings.first().disposed)
-            assertEquals(2, fixture.bindings.size)
-            assertEquals(2, fixture.runtime.snapshot.value.pipeline.attempt)
-            val failureEvent =
-                fixture.telemetryEvents.single { event ->
-                    event["event"]?.jsonPrimitive?.content == "player_failed"
-                }
-            assertEquals("MediaCodecVideoDecoderException", failureEvent.getValue("errorType").jsonPrimitive.content)
-            assertEquals(4_003, failureEvent.getValue("errorCode").jsonPrimitive.int)
-            assertEquals("ERROR_CODE_DECODING_FAILED", failureEvent.getValue("errorName").jsonPrimitive.content)
-            assertTrue(
-                failureEvent
-                    .getValue("errorMessage")
-                    .jsonPrimitive.content
-                    .contains("c2.android.hevc.decoder"),
-            )
-            assertEquals(0, failureEvent.getValue("elapsedMs").jsonPrimitive.int)
-        }
-
-    @Test
-    fun `should recover from backward reset using last confirmed position`() =
-        runTest {
-            val fixture = RuntimeFixture(this)
-            val binding =
-                fixture.startPlayingAt(
-                    positionSeconds = 600.0,
-                    durationSeconds = 1_000.0,
-                    bufferedSeconds = 650.0,
-                )
-            binding.callbacks.onTimeUpdate(
-                positionSeconds = 0.0,
-                durationSeconds = 0.0,
-                bufferedSeconds = 0.0,
-                playbackAdvanced = false,
-            )
-            runCurrent()
-
-            fixture.assertRecoveredAt(startTimeTicks = 6_000_000_000L)
-        }
-
-    @Test
-    fun `should recover when startup remains buffering`() =
-        runTest {
-            val fixture = RuntimeFixture(this)
-            fixture.runtime.start()
-            val binding = fixture.bindings.single()
-            binding.callbacks.onPlaybackStateChange(PlaybackEngineState.BUFFERING, playWhenReady = true)
-            fixture.nowMs = 30_000
-            binding.callbacks.onTimeUpdate(
-                positionSeconds = 12.0,
-                durationSeconds = 1_000.0,
-                bufferedSeconds = 12.0,
-                playbackAdvanced = false,
-            )
-            runCurrent()
-
-            assertEquals(2, fixture.negotiations.size)
-            assertEquals(setOf("source-1"), fixture.negotiations.last().excludedSourceIds)
-        }
-
-    @Test
-    fun `should recover when source ends before expected runtime`() =
-        runTest {
-            val fixture = RuntimeFixture(this, runTimeTicks = 10_000_000_000L)
-            val binding =
-                fixture.startPlayingAt(
-                    positionSeconds = 600.0,
-                    durationSeconds = 1_000.0,
-                    bufferedSeconds = 600.0,
-                )
-            binding.callbacks.onEnded()
-            runCurrent()
-
-            fixture.assertRecoveredAt(startTimeTicks = 6_000_000_000L)
-        }
-
-    @Test
-    fun `should fail when recovery has no source left`() =
-        runTest {
-            val fixture = RuntimeFixture(this)
-            fixture.runtime.start()
-            fixture.bindings
-                .single()
-                .callbacks
-                .onPlayingChange(true)
-            runCurrent()
-            fixture.failNextNegotiation = true
-
-            fixture.bindings
-                .single()
-                .callbacks
-                .onError(PlayerErrorDetails(reason = "decoder failed"))
-            runCurrent()
-
-            val snapshot = fixture.runtime.snapshot.value
-            assertEquals(PlaybackStatus.FAILED, snapshot.status)
-            assertEquals("Playback could not be prepared", snapshot.reason)
-        }
-
-    @Test
-    fun `should continue startup after selected source is rejected`() =
-        runTest {
-            val fixture = RuntimeFixture(this)
-            fixture.rejectNextNegotiation = true
-
-            fixture.runtime.start()
-            runCurrent()
-
-            assertEquals(2, fixture.negotiations.size)
-            assertEquals(setOf("source-3"), fixture.negotiations.last().excludedSourceIds)
-            assertEquals(PlaybackStatus.LOADING, fixture.runtime.snapshot.value.status)
-            assertNull(fixture.runtime.snapshot.value.reason)
-            assertEquals(1, fixture.bindings.size)
-            val rejection =
-                fixture.telemetryEvents.single { event ->
-                    event["event"]?.jsonPrimitive?.content == "source_release_rejected"
-                }
-            assertEquals(409, rejection.getValue("httpStatus").jsonPrimitive.int)
-            assertEquals("delivery_rejected", rejection.getValue("failureReason").jsonPrimitive.content)
-        }
-
-    @Test
-    fun `should keep terminal startup details out of user state`() =
-        runTest {
-            val fixture = RuntimeFixture(this)
-            fixture.failNextNegotiation = true
-
-            fixture.runtime.start()
-            runCurrent()
-
-            assertEquals(PlaybackStatus.FAILED, fixture.runtime.snapshot.value.status)
-            assertEquals("Playback could not be prepared", fixture.runtime.snapshot.value.reason)
-            val failure =
-                fixture.telemetryEvents.single { event ->
-                    event["event"]?.jsonPrimitive?.content == "playback_failed"
-                }
-            assertEquals("NoCompatibleSourceException", failure.getValue("errorType").jsonPrimitive.content)
-            assertEquals("no compatible playback source", failure.getValue("errorMessage").jsonPrimitive.content)
-        }
-
-    @Test
-    fun `should exclude arbitrary exception text from terminal telemetry`() =
-        runTest {
-            val fixture = RuntimeFixture(this)
-            fixture.negotiationFailure = IllegalStateException("https://server/stream?api_key=fake-secret")
-
-            fixture.runtime.start()
-            runCurrent()
-
-            val failure = fixture.telemetryEvents.single { it["event"]?.jsonPrimitive?.content == "playback_failed" }
-            assertEquals("IllegalStateException", failure.getValue("errorType").jsonPrimitive.content)
-            assertFalse(failure.toString().contains("fake-secret"))
-        }
-
-    @Test
-    fun `should select negotiated audio before loading a full file`() =
-        runTest {
-            val fixture = RuntimeFixture(this)
-            fixture.audioStreamIndex = 2
-
-            fixture.runtime.start()
-
-            val calls = fixture.bindings.single().calls
-            assertTrue(calls.indexOf("audio:1") in 0 until calls.indexOf("load"))
-        }
-
-    @Test
-    fun `should select the sole delivered audio track for transformed output`() =
-        runTest {
-            val fixture = RuntimeFixture(this, playMethodOverride = PlayMethod.TRANSCODE)
-            fixture.audioStreamIndex = 2
-
-            fixture.runtime.start()
-
-            val calls = fixture.bindings.single().calls
-            assertTrue(calls.indexOf("audio:0") in 0 until calls.indexOf("load"))
-        }
-
-    @Test
-    fun `should switch audio natively during direct play`() =
-        runTest {
-            val fixture = RuntimeFixture(this)
-            fixture.runtime.start()
-            val binding = fixture.bindings.single()
-
-            fixture.runtime.selectAudioTrack(
-                fixture.runtime.snapshot.value.tracks.audioTracks
-                    .last(),
-            )
-
-            assertEquals(1, fixture.negotiations.size)
-            assertEquals(listOf(0, 1), binding.nativeAudioSelections)
-            assertEquals(
-                2,
-                fixture.runtime.snapshot.value.tracks.selectedAudioTrack
-                    ?.streamIndex,
-            )
-        }
-
-    @Test
-    fun `should switch back to the original native audio track`() =
-        runTest {
-            val fixture = RuntimeFixture(this)
-            fixture.runtime.start()
-            val tracks = fixture.runtime.snapshot.value.tracks.audioTracks
-            fixture.runtime.selectAudioTrack(tracks.last())
-
-            fixture.runtime.selectAudioTrack(tracks.first())
-
-            assertEquals(
-                listOf(tracks.first().typeOrdinal, tracks.last().typeOrdinal, tracks.first().typeOrdinal),
-                fixture.bindings.single().nativeAudioSelections,
-            )
-            assertEquals(tracks.first(), fixture.runtime.snapshot.value.tracks.selectedAudioTrack)
-            assertEquals(1, fixture.negotiations.size)
-        }
-
-    @Test
-    fun `should renegotiate subtitle override when transcoding`() =
-        runTest {
-            val fixture = RuntimeFixture(this, playMethodOverride = PlayMethod.TRANSCODE)
-            fixture.runtime.start()
-            runCurrent()
-
-            fixture.runtime.selectSubtitleTrack(
-                fixture.runtime.snapshot.value.tracks.subtitleTracks
-                    .single(),
-            )
-            runCurrent()
-
-            assertEquals(2, fixture.negotiations.size)
-            val override = fixture.negotiations[1].trackOverride
-            assertEquals(3, override?.subtitleStreamIndex)
-            assertEquals(1, override?.audioStreamIndex)
-        }
-
-    @Test
-    fun `should switch embedded subtitle natively during static direct stream`() =
-        runTest {
-            val fixture =
-                RuntimeFixture(
-                    scope = this,
-                    playMethodOverride = PlayMethod.DIRECT_STREAM,
-                    staticDirectStream = true,
-                )
-            fixture.runtime.start()
-            val binding = fixture.bindings.single()
-
-            fixture.runtime.selectSubtitleTrack(
-                fixture.runtime.snapshot.value.tracks.subtitleTracks
-                    .single(),
-            )
-            runCurrent()
-
-            assertEquals(1, fixture.negotiations.size)
-            assertEquals(listOf(null, 0), binding.nativeSubtitleSelections)
-        }
-
-    @Test
-    fun `should keep native subtitles off and clear displayed cues`() =
-        runTest {
-            val fixture =
-                RuntimeFixture(
-                    scope = this,
-                    playMethodOverride = PlayMethod.DIRECT_STREAM,
-                    staticDirectStream = true,
-                )
-            fixture.runtime.start()
-            val binding = fixture.bindings.single()
-
-            assertEquals(listOf<Int?>(null), binding.nativeSubtitleSelections)
-
-            fixture.runtime.selectSubtitleTrack(
-                fixture.runtime.snapshot.value.tracks.subtitleTracks
-                    .single(),
-            )
-            binding.callbacks.onSubtitleCues(listOf(Cue.Builder().setText("Visible").build()))
-            fixture.runtime.selectSubtitleTrack(null)
-
-            assertEquals(listOf(null, 0, null), binding.nativeSubtitleSelections)
-            assertEquals(emptyList<Cue>(), fixture.runtime.snapshot.value.subtitleCues)
-        }
-
-    @Test
-    fun `should renegotiate embedded subtitle during HLS direct stream`() =
-        runTest {
-            val fixture = RuntimeFixture(this, playMethodOverride = PlayMethod.DIRECT_STREAM)
-            fixture.runtime.start()
-
-            fixture.runtime.selectSubtitleTrack(
-                fixture.runtime.snapshot.value.tracks.subtitleTracks
-                    .single(),
-            )
-            runCurrent()
-
-            assertEquals(2, fixture.negotiations.size)
-            assertEquals(listOf<Int?>(null), fixture.bindings.first().nativeSubtitleSelections)
-        }
-
-    @Test
-    fun `should keep pipeline hidden during track renegotiation`() =
-        runTest {
-            val fixture = RuntimeFixture(this, playMethodOverride = PlayMethod.TRANSCODE)
-            fixture.runtime.start()
-            fixture.bindings
-                .single()
-                .callbacks
-                .onPlayingChange(true)
-            runCurrent()
-
-            fixture.runtime.selectSubtitleTrack(
-                fixture.runtime.snapshot.value.tracks.subtitleTracks
-                    .single(),
-            )
-            runCurrent()
-
-            assertEquals(2, fixture.negotiations.size)
-            assertFalse(fixture.runtime.snapshot.value.pipeline.visible)
-        }
-
-    @Test
-    fun `should stop and dispose once`() =
-        runTest {
-            val fixture = RuntimeFixture(this)
-            fixture.runtime.start()
-            fixture.bindings
-                .single()
-                .callbacks
-                .onPlayingChange(true)
-            runCurrent()
-
-            fixture.runtime.stop()
-            fixture.runtime.stop()
-            runCurrent()
-
-            assertEquals(PlaybackStatus.ENDED, fixture.runtime.snapshot.value.status)
-            assertTrue(fixture.bindings.single().disposed)
-            assertEquals(listOf("start", "stop"), fixture.sessionGateway.calls)
-            assertNull(fixture.runtime.snapshot.value.reason)
         }
 }

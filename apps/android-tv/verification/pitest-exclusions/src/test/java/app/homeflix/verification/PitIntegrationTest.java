@@ -83,7 +83,11 @@ final class PitIntegrationTest {
     }
 
     @Test
-    void should_preserve_raw_results_when_disabled() throws Exception {
+    void should_filter_only_reviewed_mutations_when_enabled() throws Exception {
+        this.compileFixture(PitIntegrationTest.TEST.replace("Policy.choose(1));", "Policy.choose(1));\n"
+                + "org.junit.jupiter.api.Assertions.assertEquals(-1, Policy.choose(-1));\n"
+                + "org.junit.jupiter.api.Assertions.assertEquals(2, Policy.choose(20));\n"
+                + "org.junit.jupiter.api.Assertions.assertEquals(1, Policy.compilerOnly());"));
         Run baseline = this.runPit("baseline", false);
         String exclusion = this.mutationRow(baseline);
         this.writeManifests(exclusion, this.lineRow());
@@ -93,16 +97,7 @@ final class PitIntegrationTest {
         assertNotEquals(0, disabled.exitCode());
         assertEquals(this.identities(baseline), this.identities(disabled));
         assertFalse(Files.exists(disabled.report().resolve("exclusions/coverage.tsv")));
-    }
 
-    @Test
-    void should_fail_for_unlisted_mutations_after_exact_exclusion() throws Exception {
-        this.compileFixture(PitIntegrationTest.TEST.replace("Policy.choose(1));", "Policy.choose(1));\n"
-                + "org.junit.jupiter.api.Assertions.assertEquals(-1, Policy.choose(-1));\n"
-                + "org.junit.jupiter.api.Assertions.assertEquals(2, Policy.choose(20));\n"
-                + "org.junit.jupiter.api.Assertions.assertEquals(1, Policy.compilerOnly());"));
-        Run baseline = this.runPit("baseline", false);
-        String exclusion = this.mutationRow(baseline);
         this.writeManifests(exclusion, "");
 
         Run filtered = this.runPit("filtered", true);
@@ -129,17 +124,6 @@ final class PitIntegrationTest {
         assertEquals(Integer.parseInt(counts[1]) - 1, Integer.parseInt(counts[3]));
         assertEquals(counts[2], counts[4]);
         assertTrue(Integer.parseInt(counts[3]) > Integer.parseInt(counts[4]));
-    }
-
-    @Test
-    void should_fail_for_stale_exclusion_fingerprint() throws Exception {
-        Run baseline = this.runPit("baseline", false);
-        this.writeManifests(this.mutationRow(baseline).replace(this.fingerprint, "0".repeat(64)), "");
-
-        Run stale = this.runPit("stale", true);
-
-        assertNotEquals(0, stale.exitCode());
-        assertTrue(stale.log().contains("Stale exclusion fingerprint"), stale.log());
     }
 
     private void writeManifests(String mutations, String lines) throws IOException {

@@ -14,6 +14,7 @@ import app.homeflix.tv.feature.profile.ProfileScreen
 import app.homeflix.tv.feature.profile.profileServerAddress
 import app.homeflix.tv.feature.search.SearchGateway
 import app.homeflix.tv.feature.search.SearchScreen
+import app.homeflix.tv.feature.search.SearchSession
 import kotlinx.coroutines.CoroutineDispatcher
 
 internal sealed interface AuthenticatedDestination {
@@ -99,6 +100,7 @@ internal fun DetailDestination(
 
 @Composable
 internal fun SearchDestination(
+    session: SearchSession,
     gateway: SearchGateway,
     userId: String,
     libraries: List<LibrarySummary>,
@@ -107,6 +109,7 @@ internal fun SearchDestination(
 ) {
     BackHandler(onBack = navigation.onHomeSelected)
     SearchScreen(
+        session = session,
         gateway = gateway,
         userId = userId,
         profile = navigation.profile,

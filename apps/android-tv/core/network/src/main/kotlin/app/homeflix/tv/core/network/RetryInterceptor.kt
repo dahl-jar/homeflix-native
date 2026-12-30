@@ -13,6 +13,10 @@ class RetryInterceptor(
     private val retryDelayMillis: Long = DEFAULT_RETRY_DELAY_MILLIS,
     private val sleep: (Long) -> Unit = Thread::sleep,
 ) : Interceptor {
+    private fun Interceptor.Chain.checkCancellation() {
+        if (call().isCanceled()) throw IOException("Call cancelled")
+    }
+
     override fun intercept(chain: Interceptor.Chain): Response {
         var attempt = 0
         while (true) {
@@ -25,8 +29,10 @@ class RetryInterceptor(
             } catch (failure: IOException) {
                 if (attempt == maxRetries) throw failure
             }
+            chain.checkCancellation()
             attempt += 1
             sleep(retryDelayMillis)
+            chain.checkCancellation()
         }
     }
 }

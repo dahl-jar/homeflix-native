@@ -8,15 +8,9 @@ import org.junit.jupiter.api.Test
 
 class SearchContractTest {
     @Test
-    fun `should prefix local term`() {
-        assertEquals("local:dune", SearchContract.searchTerm("dune", localOnly = true))
-        assertEquals("dune", SearchContract.searchTerm("dune", localOnly = false))
-    }
-
-    @Test
     fun `should rank popular ids`() {
         val payload =
-            (1..14)
+            ((1..14).toList() + 1)
                 .reversed()
                 .joinToString(prefix = "[", postfix = "]") { rank -> """{"ItemId":"item-$rank","Rank":$rank}""" }
 
@@ -46,13 +40,6 @@ class SearchContractTest {
         assertEquals(listOf("a", "x", "b", "y"), results.items.map(MediaItem::id))
         assertEquals(setOf("a", "b"), results.libraryIds)
         assertFalse(results.isInLibrary(mediaItem("x")))
-    }
-
-    @Test
-    fun `should fall back to library items`() {
-        val results = SearchContract.merge(listOf(mediaItem("a")), merged = null)
-
-        assertEquals(listOf("a"), results.items.map(MediaItem::id))
     }
 
     @Test

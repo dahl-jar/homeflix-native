@@ -14,21 +14,33 @@ class PlaybackPositionTracker(
     var confirmedPositionSeconds: Double = startPositionSeconds.coerceAtLeast(0.0)
         private set
 
-    private var userSeekArmed = false
+    var pendingTarget: Double? = null
+        private set
 
     fun armUserSeek(positionSeconds: Double) {
-        confirmedPositionSeconds = positionSeconds.coerceAtLeast(0.0)
-        userSeekArmed = true
+        pendingTarget = positionSeconds.coerceAtLeast(0.0)
     }
+
+    fun confirmSeek(positionSeconds: Double) {
+        if (pendingTarget == null) return
+        pendingTarget = null
+        confirmedPositionSeconds = positionSeconds.coerceAtLeast(0.0)
+    }
+
+    fun snapshot(observed: Double): Double =
+        if (pendingTarget != null || observed < confirmedPositionSeconds - backwardToleranceSeconds) {
+            confirmedPositionSeconds
+        } else {
+            observed.coerceAtLeast(0.0)
+        }
 
     fun update(observedPositionSeconds: Double): PositionDecision {
         val observed = observedPositionSeconds.coerceAtLeast(0.0)
-        val unexplainedBackwardJump =
-            !userSeekArmed && observed < confirmedPositionSeconds - backwardToleranceSeconds
-        if (unexplainedBackwardJump) {
-            return PositionDecision(accepted = false, positionSeconds = confirmedPositionSeconds)
-        }
-        userSeekArmed = false
+        val target = pendingTarget
+        val stale = target != null && kotlin.math.abs(observed - target) > backwardToleranceSeconds
+        val backward = target == null && observed < confirmedPositionSeconds - backwardToleranceSeconds
+        if (stale || backward) return PositionDecision(accepted = stale, positionSeconds = confirmedPositionSeconds)
+        pendingTarget = null
         confirmedPositionSeconds = observed
         return PositionDecision(accepted = true, positionSeconds = observed)
     }

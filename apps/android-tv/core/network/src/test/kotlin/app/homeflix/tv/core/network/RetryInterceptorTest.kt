@@ -65,6 +65,56 @@ class RetryInterceptorTest {
         }
     }
 
+    @Test
+    fun `should return not found without retry`() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse(code = 404))
+            server.enqueue(MockResponse(body = "unexpected"))
+            server.start()
+
+            clientWithRetry().newCall(request(server)).execute().use { assertEquals(404, it.code) }
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test
+    fun `should stop before waiting when cancelled`() {
+        assertCancelled(cancelBeforeDelay = true, expectedWaits = 0)
+    }
+
+    @Test
+    fun `should stop after cancellation during wait`() {
+        assertCancelled(cancelBeforeDelay = false, expectedWaits = 1)
+    }
+
+    private fun assertCancelled(
+        cancelBeforeDelay: Boolean,
+        expectedWaits: Int,
+    ) {
+        var attempts = 0
+        var waits = 0
+        lateinit var call: okhttp3.Call
+        val client =
+            OkHttpClient
+                .Builder()
+                .addInterceptor(
+                    RetryInterceptor {
+                        waits++
+                        call.cancel()
+                    },
+                ).addInterceptor { chain ->
+                    attempts++
+                    if (cancelBeforeDelay) chain.call().cancel()
+                    throw IOException("unavailable")
+                }.build()
+        call = client.newCall(Request.Builder().url("https://example.invalid").build())
+
+        assertThrows(IOException::class.java) { call.execute() }
+
+        assertEquals(expectedWaits, waits)
+        assertEquals(1, attempts)
+    }
+
     private fun clientWithRetry(): OkHttpClient =
         OkHttpClient
             .Builder()

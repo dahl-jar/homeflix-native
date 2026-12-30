@@ -22,7 +22,6 @@ class HomeApiTest {
                 listOf("Continue watching", "Recently added in Movies", "Recently added in Shows"),
                 content.rails.map(HomeRail::title),
             )
-            assertEquals(HomeRailVariant.Poster, content.rails.first().variant)
             assertEquals(
                 50f,
                 content.rails

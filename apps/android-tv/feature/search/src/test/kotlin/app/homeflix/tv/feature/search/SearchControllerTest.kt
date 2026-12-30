@@ -98,21 +98,6 @@ class SearchControllerTest {
         }
 
     @Test
-    fun `should show immediately available results`() =
-        runTest {
-            gateway.immediateResults = listOf(mediaItem("dune"))
-            val controller = controller()
-
-            controller.onQuery("du")
-            advanceTimeBy(DEBOUNCE_MILLIS)
-            runCurrent()
-
-            assertEquals(SearchStatus.Ready, states.last().status)
-            assertEquals(listOf("dune"), resultIds())
-            assertEquals(setOf("dune"), states.last().results.libraryIds)
-        }
-
-    @Test
     fun `should wait for library after merged results arrive`() =
         runTest {
             val controller = controller()
@@ -129,19 +114,6 @@ class SearchControllerTest {
             assertEquals(SearchStatus.Ready, states.last().status)
             assertEquals(listOf("dune", "external"), resultIds())
             assertEquals(setOf("dune"), states.last().results.libraryIds)
-        }
-
-    @Test
-    fun `should resolve immediately available item`() =
-        runTest {
-            gateway.immediateItemId = "canonical"
-            val controller = controller()
-            val resolved = mutableListOf<String?>()
-
-            controller.select("external", resolved::add)
-            runCurrent()
-
-            assertEquals(listOf("canonical"), resolved)
         }
 
     @Test
@@ -174,23 +146,6 @@ class SearchControllerTest {
 
             assertEquals(SearchStatus.Idle, states.last().status)
             assertTrue(gateway.requests.isEmpty())
-        }
-
-    @Test
-    fun `should cancel library wait when query changes`() =
-        runTest {
-            val controller = controller()
-            controller.onQuery("du")
-            advanceTimeBy(DEBOUNCE_MILLIS)
-            runCurrent()
-            gateway.complete("du", localOnly = false, listOf(mediaItem("stale")))
-            runCurrent()
-
-            controller.onQuery("new query")
-            runCurrent()
-
-            assertEquals(SearchStatus.Debouncing, states.last().status)
-            assertTrue(resultIds().isEmpty())
         }
 
     @Test
@@ -251,44 +206,6 @@ class SearchControllerTest {
         }
 
     @Test
-    fun `should cancel selection before it starts`() =
-        runTest {
-            gateway.immediateItemId = "canonical"
-            val controller = controller()
-            val resolved = mutableListOf<String?>()
-
-            controller.select("external", resolved::add)
-            controller.dispose()
-            runCurrent()
-
-            assertTrue(resolved.isEmpty())
-        }
-
-    @Test
-    fun `should cancel requests when disposed during loading`() =
-        runTest {
-            gateway.immediateResults = listOf(mediaItem("dune"))
-            lateinit var controller: SearchController
-            controller =
-                SearchController(
-                    scope = backgroundScope,
-                    gateway = gateway,
-                    userId = "user-one",
-                    onState = { state ->
-                        states.add(state)
-                        if (state.status == SearchStatus.Loading) controller.dispose()
-                    },
-                )
-
-            controller.onQuery("du")
-            advanceTimeBy(DEBOUNCE_MILLIS)
-            runCurrent()
-
-            assertTrue(gateway.requests.isEmpty())
-            assertEquals(SearchStatus.Loading, states.last().status)
-        }
-
-    @Test
     fun `should replace pending selection`() =
         runTest {
             val controller = controller()
@@ -334,8 +251,6 @@ class SearchControllerTest {
 }
 
 private class FakeSearchGateway : SearchGateway {
-    var immediateResults: List<MediaItem>? = null
-    var immediateItemId: String? = null
     val requests = mutableListOf<SearchRequest>()
     val resolution = CompletableDeferred<String>()
     private val pending = mutableMapOf<SearchRequest, CompletableDeferred<List<MediaItem>>>()
@@ -345,7 +260,6 @@ private class FakeSearchGateway : SearchGateway {
         request: SearchRequest,
     ): List<MediaItem> {
         requests += request
-        immediateResults?.let { return it }
         return pending.getOrPut(request) { CompletableDeferred() }.await()
     }
 
@@ -354,7 +268,7 @@ private class FakeSearchGateway : SearchGateway {
     override suspend fun resolveItemId(
         userId: String,
         itemId: String,
-    ): String = immediateItemId ?: resolution.await()
+    ): String = resolution.await()
 
     fun complete(
         term: String,

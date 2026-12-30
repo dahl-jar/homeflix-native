@@ -21,6 +21,7 @@ internal object SearchContract {
         json
             .decodeFromString<List<RecommendationDto>>(payload)
             .sortedBy(RecommendationDto::rank)
+            .distinctBy(RecommendationDto::itemId)
             .take(POPULAR_LIMIT)
             .map(RecommendationDto::itemId)
 

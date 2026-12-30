@@ -3,7 +3,6 @@ package app.homeflix.tv.feature.search
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -18,16 +17,18 @@ import app.homeflix.tv.core.designsystem.TvSkeletonRail
 
 @Composable
 internal fun SearchResultsColumn(
-    state: SearchUiState,
-    popular: List<MediaItem>,
+    session: SearchSession,
+    restore: String?,
     onMediaSelected: (MediaItem) -> Unit,
     firstCardFocusRequester: FocusRequester,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val state = session.results
+    val popular = session.popular
     Column(
         verticalArrangement = Arrangement.spacedBy(RAIL_SPACING),
-        modifier = modifier.verticalScroll(rememberScrollState()),
+        modifier = modifier.verticalScroll(session.vertical),
     ) {
         searchStatusMessage(state)?.let { message ->
             Text(text = message, color = HomeflixColors.Muted)
@@ -43,6 +44,8 @@ internal fun SearchResultsColumn(
                     TvPosterRail(
                         title = POPULAR_TITLE,
                         items = popular,
+                        listState = session.movies,
+                        restoreId = restore,
                         onMediaSelected = onMediaSelected,
                         showTitles = true,
                         firstCardFocusRequester = firstCardFocusRequester,
@@ -55,23 +58,26 @@ internal fun SearchResultsColumn(
             }
 
             SearchStatus.LibraryReady, SearchStatus.Ready, SearchStatus.Error ->
-                TypeRails(state.results, onMediaSelected, firstCardFocusRequester)
+                TypeRails(session, restore, onMediaSelected, firstCardFocusRequester)
         }
     }
 }
 
 @Composable
 private fun TypeRails(
-    results: SearchResults,
+    session: SearchSession,
+    restore: String?,
     onMediaSelected: (MediaItem) -> Unit,
     firstCardFocusRequester: FocusRequester,
 ) {
-    val movies = results.movies
-    val series = results.series
+    val movies = session.results.results.movies
+    val series = session.results.results.series
     if (movies.isNotEmpty()) {
         TvPosterRail(
             title = MOVIES_TITLE,
             items = movies,
+            listState = session.movies,
+            restoreId = restore,
             onMediaSelected = onMediaSelected,
             showTitles = true,
             firstCardFocusRequester = firstCardFocusRequester,
@@ -81,6 +87,8 @@ private fun TypeRails(
         TvPosterRail(
             title = SERIES_TITLE,
             items = series,
+            listState = session.series,
+            restoreId = restore,
             onMediaSelected = onMediaSelected,
             showTitles = true,
             firstCardFocusRequester = firstCardFocusRequester.takeIf { movies.isEmpty() },

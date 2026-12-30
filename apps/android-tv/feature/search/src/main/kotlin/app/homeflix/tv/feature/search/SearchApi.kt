@@ -2,7 +2,9 @@ package app.homeflix.tv.feature.search
 
 import app.homeflix.tv.core.catalog.CatalogContract
 import app.homeflix.tv.core.catalog.MediaItem
+import app.homeflix.tv.core.catalog.RecommendationLoader
 import app.homeflix.tv.core.network.JsonApiClient
+import app.homeflix.tv.core.network.lightItem
 import kotlinx.serialization.json.Json
 
 private const val SEARCH_ITEM_TYPES = "Movie,Series"
@@ -34,29 +36,13 @@ class SearchApi(
                 ),
         )
 
-    override suspend fun fetchPopular(userId: String): List<MediaItem> {
-        val ids = SearchContract.popularIds(json, client.get("/HomeFlix/Recommendations"))
-        if (ids.isEmpty()) return emptyList()
-        val items =
-            CatalogContract.items(
-                json = json,
-                baseUrl = baseUrl,
-                payload =
-                    client.get(
-                        path = "/Items",
-                        query =
-                            mapOf(
-                                "userId" to userId,
-                                "ids" to ids.joinToString(","),
-                                "enableImages" to "true",
-                                "enableUserData" to "true",
-                                "enableTotalRecordCount" to "false",
-                                "fields" to "Overview",
-                            ),
-                    ),
-            )
-        return SearchContract.rankPopular(ids, items.associateBy(MediaItem::id))
-    }
+    override suspend fun fetchPopular(userId: String): List<MediaItem> =
+        RecommendationLoader(json, baseUrl, client::get).load(
+            userId = userId,
+            decode = { SearchContract.popularIds(json, it) },
+            rankedIds = { it },
+            rank = SearchContract::rankPopular,
+        )
 
     override suspend fun resolveItemId(
         userId: String,
@@ -66,15 +52,6 @@ class SearchApi(
             .item(
                 json = json,
                 baseUrl = baseUrl,
-                payload =
-                    client.get(
-                        path = "/Users/$userId/Items/$itemId",
-                        query =
-                            mapOf(
-                                "includeMediaSources" to "false",
-                                "includeMediaStreams" to "false",
-                                "waitForSeriesTree" to "false",
-                            ),
-                    ),
+                payload = client.lightItem(userId, itemId),
             ).id
 }

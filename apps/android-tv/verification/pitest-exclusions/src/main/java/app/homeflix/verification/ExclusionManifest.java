@@ -41,7 +41,7 @@ record ExclusionManifest(List<Mutation> mutations, List<Line> lines) {
                 case "generated-class" -> true;
                 default -> throw new IllegalArgumentException("Invalid exclusion scope: " + fields[7]);
             };
-            String key = String.join("\t", fields[0], fields[1], fields[3], fields[4], fields[5], fields[6]);
+            String key = String.join("\t", fields[0], fields[1], fields[3], fields[4], fields[5], indexes.toString());
             ExclusionManifest.addUnique(identities, key);
             mutations.add(new Mutation(fields[0], fields[2], identity, generatedClass, fields[8], row));
         }
@@ -53,7 +53,7 @@ record ExclusionManifest(List<Mutation> mutations, List<Line> lines) {
             if (line <= 0) {
                 throw new IllegalArgumentException("Coverage line must be positive: " + line);
             }
-            ExclusionManifest.addUnique(lineIdentities, String.join("\t", fields[0], fields[1], fields[3]));
+            ExclusionManifest.addUnique(lineIdentities, String.join("\t", fields[0], fields[1], Integer.toString(line)));
             lines.add(new Line(fields[0], ClassName.fromString(fields[1]), fields[2], line, fields[4], row));
         }
         return new ExclusionManifest(mutations, lines);

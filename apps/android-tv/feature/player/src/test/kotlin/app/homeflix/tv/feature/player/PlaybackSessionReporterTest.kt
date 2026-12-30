@@ -1,5 +1,8 @@
 package app.homeflix.tv.feature.player
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -76,6 +79,30 @@ class PlaybackSessionReporterTest {
             val reporter = reporter()
 
             assertFalse(reporter.start(snapshot(positionTicks = 0)))
+            gateway.failing = false
+            clock = 10_000
+            reporter.progress(snapshot(20))
+
+            assertEquals(listOf("start", "progress"), gateway.calls.map(RecordedReport::kind))
+            val start = gateway.calls.first()
+            assertEquals(20L, start.snapshot.positionTicks)
+        }
+
+    @Test
+    fun `should send the latest pause after start completes`() =
+        runTest {
+            val reporter = reporter()
+            val release = CompletableDeferred<Unit>()
+            gateway.beforeStart = { release.await() }
+            val start = launch(start = CoroutineStart.UNDISPATCHED) { reporter.start(snapshot(0)) }
+
+            reporter.progress(snapshot(10))
+            reporter.progress(snapshot(20, isPaused = true), force = true)
+            release.complete(Unit)
+            start.join()
+
+            assertEquals(listOf("start", "progress"), gateway.calls.map(RecordedReport::kind))
+            assertEquals(snapshot(20, isPaused = true), gateway.calls.last().snapshot)
         }
 
     private fun reporter(): PlaybackSessionReporter =
@@ -111,12 +138,16 @@ private data class RecordedReport(
 
 private class RecordingSessionGateway : SessionReportGateway {
     val calls = mutableListOf<RecordedReport>()
+    var beforeStart: suspend () -> Unit = {}
     var failing = false
 
     override suspend fun reportStart(
         context: SessionContext,
         snapshot: SessionSnapshot,
-    ) = record("start", snapshot)
+    ) {
+        beforeStart()
+        record("start", snapshot)
+    }
 
     override suspend fun reportProgress(
         context: SessionContext,

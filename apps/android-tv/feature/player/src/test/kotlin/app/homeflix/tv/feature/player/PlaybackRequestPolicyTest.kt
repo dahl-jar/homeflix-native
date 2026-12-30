@@ -49,6 +49,16 @@ class PlaybackRequestPolicyTest {
         assertFalse(policy.enableDirectStream)
     }
 
+    @Test
+    fun `should disable unsupported local direct play`() {
+        val local = mediaSource(isRemote = false).copy(supportsDirectPlay = false)
+
+        val policy = androidTvPlaybackPolicy(local)
+
+        assertFalse(policy.enableDirectPlay)
+        assertTrue(policy.enableDirectStream)
+    }
+
     private fun mediaSource(
         isRemote: Boolean?,
         supportsDirectStream: Boolean = true,

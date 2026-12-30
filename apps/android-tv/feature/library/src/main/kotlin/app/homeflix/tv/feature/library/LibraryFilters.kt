@@ -84,10 +84,9 @@ object LibraryFilters {
         val tiebreakers = SORT_TIEBREAKERS.filterNot { field -> field == sort.sortBy }
         val fields = listOf(sort.sortBy) + tiebreakers
         val orders = listOf(sort.sortOrder) + tiebreakers.map { TIEBREAKER_ORDER }
-        return fields.joinToString(SORT_SEPARATOR) to orders.joinToString(SORT_SEPARATOR)
+        return fields.joinToString(",") to orders.joinToString(",")
     }
 
     private val SORT_TIEBREAKERS = listOf("SortName", "ProductionYear")
     private const val TIEBREAKER_ORDER = "Ascending"
-    private const val SORT_SEPARATOR = ","
 }

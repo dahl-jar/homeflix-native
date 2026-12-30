@@ -32,12 +32,11 @@ class HomePolicyTest {
             )
         val rails =
             listOf(
-                HomeRail(id = "empty", title = "Empty", items = emptyList(), variant = HomeRailVariant.Poster),
+                HomeRail(id = "empty", title = "Empty", items = emptyList()),
                 HomeRail(
                     id = "recent",
                     title = "Recent",
                     items = listOf(mediaItem("item-two")),
-                    variant = HomeRailVariant.Poster,
                 ),
             )
 
@@ -60,7 +59,6 @@ class HomePolicyTest {
                             id = "continue",
                             title = "Continue watching",
                             items = listOf(resumeItem),
-                            variant = HomeRailVariant.Poster,
                         ),
                     ),
             )
@@ -80,7 +78,6 @@ class HomePolicyTest {
                             id = "recent",
                             title = "Recent",
                             items = listOf(mediaItem("recent")),
-                            variant = HomeRailVariant.Poster,
                         ),
                     ),
             )
@@ -100,7 +97,6 @@ class HomePolicyTest {
                             id = "recent",
                             title = "Recent",
                             items = listOf(recentItem),
-                            variant = HomeRailVariant.Poster,
                         ),
                     ),
             )
