@@ -1,6 +1,9 @@
 package app.homeflix.tv.feature.player
 
 import app.homeflix.tv.core.network.JsonApiClient
+import app.homeflix.tv.feature.player.controls.episodeProgress
+import app.homeflix.tv.feature.player.controls.episodeRuntimeText
+import app.homeflix.tv.feature.player.session.PlaybackRequestPolicy
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
@@ -175,20 +178,27 @@ class PlayerApiTest {
                     pipelineId = "native-abc",
                     attemptId = "native-abc-a1",
                     playMethod = PlayMethod.DIRECT_PLAY,
-                    audioStreamIndex = 1,
-                    subtitleStreamIndex = -1,
+                )
+            val snapshot =
+                SessionSnapshot(
+                    positionTicks = 100,
+                    isPaused = false,
+                    audioStreamIndex = 2,
+                    subtitleStreamIndex = 4,
                 )
 
-            api.reportStart(context, SessionSnapshot(positionTicks = 100, isPaused = false))
+            api.reportStart(context, snapshot)
             assertEquals("/Sessions/Playing", client.lastPath)
 
-            api.reportProgress(context, SessionSnapshot(positionTicks = 500, isPaused = true))
+            api.reportProgress(context, snapshot.copy(positionTicks = 500, isPaused = true))
             assertEquals("/Sessions/Playing/Progress", client.lastPath)
             val progress = Json.parseToJsonElement(client.lastBody.orEmpty()).jsonObject
             assertEquals("500", progress.getValue("PositionTicks").jsonPrimitive.content)
             assertEquals("true", progress.getValue("IsPaused").jsonPrimitive.content)
+            assertEquals("2", progress.getValue("AudioStreamIndex").jsonPrimitive.content)
+            assertEquals("4", progress.getValue("SubtitleStreamIndex").jsonPrimitive.content)
 
-            api.reportStop(context, SessionSnapshot(positionTicks = 900, isPaused = true, failed = true))
+            api.reportStop(context, snapshot.copy(positionTicks = 900, isPaused = true, failed = true))
             assertEquals("/Sessions/Playing/Stopped", client.lastPath)
             val stop = Json.parseToJsonElement(client.lastBody.orEmpty()).jsonObject
             assertEquals("DirectPlay", stop.getValue("PlayMethod").jsonPrimitive.content)

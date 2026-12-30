@@ -1,5 +1,7 @@
 package app.homeflix.tv.feature.search
 
+import app.homeflix.tv.feature.search.requests.SearchResults
+
 enum class SearchStatus {
     Idle,
     Debouncing,

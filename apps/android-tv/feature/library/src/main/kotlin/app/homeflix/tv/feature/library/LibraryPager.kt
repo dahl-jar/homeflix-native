@@ -2,10 +2,13 @@ package app.homeflix.tv.feature.library
 
 import app.homeflix.tv.core.catalog.MediaItem
 import app.homeflix.tv.core.catalog.MediaPage
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class LibraryPager(
     val pageSize: Int = PAGE_SIZE,
 ) {
+    private val requests = Mutex()
     private val loaded = mutableListOf<MediaItem>()
     private val seenIds = HashSet<String>()
     private var fetched = 0
@@ -18,12 +21,28 @@ class LibraryPager(
 
     fun nextStartIndex(): Int = fetched
 
-    internal suspend fun loadNext(fetch: suspend (Int) -> MediaPage) {
-        val initialSize = loaded.size
-        do {
-            applyPage(fetch(fetched))
-        } while (loaded.size == initialSize && fetched < total)
-    }
+    internal suspend fun loadNext(fetch: suspend (Int) -> MediaPage) =
+        requests.withLock {
+            val initialSize = loaded.size
+            do {
+                applyPage(fetch(fetched))
+            } while (loaded.size == initialSize && fetched < total)
+        }
+
+    internal suspend fun refresh(fetch: suspend (Int) -> MediaPage) =
+        requests.withLock {
+            val pages = mutableListOf<MediaPage>()
+            var offset = 0
+            do {
+                val page = fetch(offset)
+                pages += page
+                offset += page.items.size
+            } while (page.items.isNotEmpty() && offset < minOf(fetched, page.totalRecordCount))
+            loaded.clear()
+            seenIds.clear()
+            fetched = 0
+            pages.forEach(::applyPage)
+        }
 
     fun applyPage(page: MediaPage) {
         fetched += page.items.size

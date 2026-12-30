@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -72,8 +73,8 @@ fun HomeCatalog(
     val railEntryFocusRequester = remember { FocusRequester() }
     val navigationFocusRequester = remember { FocusRequester() }
     val profileFocusRequester = remember { FocusRequester() }
-    var focused by remember(content) { mutableStateOf(HomePolicy.initialHero(content)) }
-    var hero by remember(content) { mutableStateOf(HomePolicy.initialHero(content)) }
+    var focused by remember(content) { mutableStateOf(selectedHero(content, focus)) }
+    var hero by remember(content) { mutableStateOf(selectedHero(content, focus)) }
 
     LaunchedEffect(content) {
         snapshotFlow { focused }
@@ -134,6 +135,21 @@ private fun railSlots(content: HomeContent): List<HomeRail> =
         addAll(content.rails.filter { rail -> rail.id != HomePolicy.CONTINUE_RAIL_ID })
     }
 
+private fun selectedHero(
+    content: HomeContent,
+    focus: HomeFocus,
+): MediaItem? =
+    railSlots(content)
+        .firstOrNull { it.id == focus.row }
+        ?.items
+        ?.firstOrNull { it.id == focus.card }
+        ?: HomePolicy.initialHero(content)
+
+private class RailPresence {
+    var entered = false
+    var left = false
+}
+
 private fun railStep(
     event: KeyEvent,
     index: Int,
@@ -165,10 +181,14 @@ private fun HomeRails(
         )
     }
     val rail = rails.getOrNull(index) ?: return
+    val presence = remember { RailPresence() }
     Box(
         modifier =
             Modifier
-                .fillMaxWidth()
+                .onFocusChanged {
+                    presence.left = presence.entered && !it.hasFocus
+                    presence.entered = presence.entered || it.hasFocus
+                }.fillMaxWidth()
                 .padding(top = RAIL_START)
                 .height(RAIL_SLOT_HEIGHT)
                 .onKeyEvent { event ->
@@ -189,6 +209,7 @@ private fun HomeRails(
                 rail = shown,
                 railFocus = railFocus,
                 selectedId = focus.card.takeIf { focus.row == shown.id },
+                takesFocus = !presence.left,
                 onFocused = { item ->
                     focus.row = shown.id
                     focus.card = item.id

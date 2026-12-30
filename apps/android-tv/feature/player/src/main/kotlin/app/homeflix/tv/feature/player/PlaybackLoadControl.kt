@@ -2,6 +2,7 @@ package app.homeflix.tv.feature.player
 
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
+import app.homeflix.tv.feature.player.session.PlaybackMemoryBudget
 
 @androidx.annotation.OptIn(UnstableApi::class)
 internal fun playbackLoadControl(budget: PlaybackBufferBudget): DefaultLoadControl =

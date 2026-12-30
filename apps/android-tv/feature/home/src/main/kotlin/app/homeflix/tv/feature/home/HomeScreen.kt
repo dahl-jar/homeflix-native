@@ -30,7 +30,7 @@ fun HomeScreen(
     }
 
     LaunchedEffect(gateway, viewer.id) {
-        val loaded = loadHome(gateway, viewer.id)
+        val loaded = loadHome(gateway, viewer.id, previous = (state as? HomeUiState.Content)?.value)
         if (loaded is HomeUiState.Content) {
             onContentLoaded(loaded.value)
             state = loaded
@@ -65,9 +65,10 @@ fun HomeScreen(
 private suspend fun loadHome(
     gateway: HomeGateway,
     userId: String,
+    previous: HomeContent?,
 ): HomeUiState =
     try {
-        val content = gateway.fetchHome(userId)
+        val content = HomePolicy.keepMissing(gateway.fetchHome(userId), previous)
         if (content.featured.isEmpty() && content.rails.isEmpty()) {
             HomeUiState.Empty
         } else {

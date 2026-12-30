@@ -14,6 +14,8 @@ import androidx.compose.ui.test.requestFocus
 import app.homeflix.tv.core.catalog.MediaItem
 import app.homeflix.tv.core.designsystem.HomeflixTheme
 import app.homeflix.tv.core.designsystem.TvNavProfile
+import app.homeflix.tv.feature.search.requests.SearchGateway
+import app.homeflix.tv.feature.search.requests.SearchRequest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals

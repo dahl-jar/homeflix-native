@@ -2,17 +2,20 @@ package app.homeflix.tv.feature.library
 
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.snapshotFlow
+import app.homeflix.tv.core.catalog.MediaPage
 import kotlinx.coroutines.CancellationException
 
 internal suspend fun loadPage(
     gateway: LibraryGateway,
     userId: String,
     libraryId: String,
-    selection: LibraryFilterSelection,
-    pager: LibraryPager,
-): LibraryUiState.Content? =
-    try {
-        pager.loadNext { offset ->
+    session: LibrarySession,
+    refresh: Boolean = false,
+): LibraryUiState.Content? {
+    val pager = session.pager
+    val selection = session.selection
+    return try {
+        val fetch: suspend (Int) -> MediaPage = { offset ->
             gateway.fetchPage(
                 userId = userId,
                 request =
@@ -24,12 +27,14 @@ internal suspend fun loadPage(
                     ),
             )
         }
+        if (refresh) pager.refresh(fetch) else pager.loadNext(fetch)
         LibraryUiState.Content(items = pager.items, total = pager.total)
     } catch (failure: CancellationException) {
         throw failure
     } catch (_: Exception) {
         null
     }
+}
 
 internal suspend fun loadFilterOptions(
     gateway: LibraryGateway,

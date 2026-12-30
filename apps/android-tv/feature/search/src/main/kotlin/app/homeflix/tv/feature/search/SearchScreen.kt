@@ -33,6 +33,10 @@ import app.homeflix.tv.core.designsystem.TvNavProfile
 import app.homeflix.tv.core.designsystem.TvNavigationRail
 import app.homeflix.tv.core.designsystem.libraryNavEntries
 import app.homeflix.tv.core.designsystem.libraryNavRouter
+import app.homeflix.tv.feature.search.requests.DEBOUNCE_MILLIS
+import app.homeflix.tv.feature.search.requests.SearchController
+import app.homeflix.tv.feature.search.requests.SearchGateway
+import app.homeflix.tv.feature.search.requests.attempt
 import kotlinx.coroutines.flow.first
 
 private enum class SelectionState {
@@ -69,7 +73,7 @@ fun SearchScreen(
     }
     LaunchedEffect(Unit) {
         if (restore == null) focus.content.requestFocus()
-        if (state.status in listOf(SearchStatus.Loading, SearchStatus.Debouncing)) controller.onQuery(state.query)
+        controller.resume(state)
     }
     LaunchedEffect(gateway, userId) {
         if (session.popular.isEmpty()) session.popular = attempt { gateway.fetchPopular(userId) }.orEmpty()

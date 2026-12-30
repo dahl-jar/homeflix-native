@@ -18,14 +18,18 @@ class HomeApi(
 ) : HomeGateway {
     override suspend fun fetchHome(userId: String): HomeContent =
         coroutineScope {
-            val featuredRequest = async { optional { fetchFeatured(userId) }.orEmpty() }
-            val resumeRequest = async { optional { fetchResume(userId) }.orEmpty() }
+            val missing = mutableSetOf<String>()
+            val featuredRequest = async { optional(missing, HomePolicy.FEATURED_ID) { fetchFeatured(userId) } }
+            val resumeRequest = async { optional(missing, HomePolicy.CONTINUE_RAIL_ID) { fetchResume(userId) } }
             val views = fetchViews(userId)
-            val recentRequests = views.map { view -> async { optional { fetchRecent(userId, view) } } }
+            val recentRequests =
+                views.map { view ->
+                    async { optional(missing, view.id) { fetchRecent(userId, view) } }
+                }
 
             val rails =
                 buildList {
-                    val resume = resumeRequest.await()
+                    val resume = resumeRequest.await().orEmpty()
                     if (resume.isNotEmpty()) {
                         add(
                             HomeRail(
@@ -39,8 +43,9 @@ class HomeApi(
                 }
 
             HomeContent(
-                featured = featuredRequest.await(),
+                featured = featuredRequest.await().orEmpty(),
                 rails = HomePolicy.nonEmptyRails(rails),
+                missing = missing,
             )
         }
 
@@ -130,12 +135,17 @@ class HomeApi(
         )
     }
 
-    private suspend fun <T> optional(block: suspend () -> T): T? =
+    private suspend fun <T> optional(
+        missing: MutableSet<String>,
+        id: String,
+        block: suspend () -> T,
+    ): T? =
         try {
             block()
         } catch (failure: CancellationException) {
             throw failure
         } catch (_: Exception) {
+            missing += id
             null
         }
 

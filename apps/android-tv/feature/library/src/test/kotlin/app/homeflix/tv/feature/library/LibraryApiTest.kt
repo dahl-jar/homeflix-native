@@ -13,16 +13,16 @@ class LibraryApiTest {
         runBlocking {
             val client = LibraryRecordingClient()
             val api = LibraryApi(baseUrl = "http://server", client = client)
-            val pager = LibraryPager()
+            val session = LibrarySession()
 
-            val content = loadPage(api, "user-one", "movies-view", LibraryFilterSelection(), pager)
+            val content = loadPage(api, "user-one", "movies-view", session)
 
             val recorded = client.requests.single()
             assertEquals("0", recorded.query["startIndex"])
             assertEquals("100", recorded.query["limit"])
             assertEquals(listOf("movie-one", "movie-two"), content?.items?.map(MediaItem::id))
             assertEquals(214, content?.total)
-            assertEquals(2, pager.nextStartIndex())
+            assertEquals(2, session.pager.nextStartIndex())
         }
 
     @Test

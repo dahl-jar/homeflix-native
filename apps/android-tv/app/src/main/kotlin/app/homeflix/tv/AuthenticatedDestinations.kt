@@ -12,9 +12,9 @@ import app.homeflix.tv.feature.player.PlayerScreen
 import app.homeflix.tv.feature.profile.ProfileDetails
 import app.homeflix.tv.feature.profile.ProfileScreen
 import app.homeflix.tv.feature.profile.profileServerAddress
-import app.homeflix.tv.feature.search.SearchGateway
 import app.homeflix.tv.feature.search.SearchScreen
 import app.homeflix.tv.feature.search.SearchSession
+import app.homeflix.tv.feature.search.requests.SearchGateway
 import kotlinx.coroutines.CoroutineDispatcher
 
 internal sealed interface AuthenticatedDestination {

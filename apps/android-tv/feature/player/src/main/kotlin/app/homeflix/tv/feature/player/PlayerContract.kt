@@ -1,5 +1,7 @@
 package app.homeflix.tv.feature.player
 
+import app.homeflix.tv.feature.player.session.PlaybackRequestPolicy
+import app.homeflix.tv.feature.player.session.androidTvPlaybackPolicy
 import kotlinx.serialization.json.JsonObject
 
 data class PlayableItem(
@@ -126,13 +128,13 @@ data class SessionContext(
     val pipelineId: String,
     val attemptId: String,
     val playMethod: PlayMethod,
-    val audioStreamIndex: Int,
-    val subtitleStreamIndex: Int,
 )
 
 data class SessionSnapshot(
     val positionTicks: Long,
     val isPaused: Boolean,
+    val audioStreamIndex: Int,
+    val subtitleStreamIndex: Int,
     val failed: Boolean = false,
 )
 

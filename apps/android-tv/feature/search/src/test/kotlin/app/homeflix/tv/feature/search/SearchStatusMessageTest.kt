@@ -1,5 +1,7 @@
 package app.homeflix.tv.feature.search
 
+import app.homeflix.tv.feature.search.requests.SearchContract
+import app.homeflix.tv.feature.search.requests.mediaItem
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test

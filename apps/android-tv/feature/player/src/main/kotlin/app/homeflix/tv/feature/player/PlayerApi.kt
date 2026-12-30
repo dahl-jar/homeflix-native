@@ -1,6 +1,7 @@
 package app.homeflix.tv.feature.player
 
 import app.homeflix.tv.core.network.JsonApiClient
+import app.homeflix.tv.feature.player.session.PlaybackRequestPolicy
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
@@ -250,8 +251,8 @@ private fun sessionPayload(
         put("PlaybackPipelineId", context.pipelineId)
         put("PlaybackAttemptId", context.attemptId)
         put("PlayMethod", context.playMethod.wireName)
-        put("AudioStreamIndex", context.audioStreamIndex)
-        put("SubtitleStreamIndex", context.subtitleStreamIndex)
+        put("AudioStreamIndex", snapshot.audioStreamIndex)
+        put("SubtitleStreamIndex", snapshot.subtitleStreamIndex)
         put("CanSeek", true)
         put("IsPaused", snapshot.isPaused)
         put("IsMuted", false)

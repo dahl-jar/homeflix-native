@@ -70,6 +70,26 @@ class HomeScreenTest {
     }
 
     @Test
+    fun shouldLeaveFocusOnNavigationDuringRefresh() {
+        val content = mutableStateOf(homeContent())
+        composeRule.setContent {
+            HomeflixTheme { HomeCatalog(content.value, viewer(), {}, {}) }
+        }
+        composeRule.onNodeWithContentDescription("Episode One card").performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.onNodeWithContentDescription("Featured One card").performKeyInput { pressKey(Key.DirectionRight) }
+        composeRule.onNodeWithContentDescription("Featured Two card").performKeyInput { pressKey(Key.DirectionUp) }
+        composeRule.onNodeWithContentDescription("Episode One card").performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.onNodeWithContentDescription("Featured One card").performKeyInput { pressKey(Key.DirectionLeft) }
+        composeRule.onNodeWithContentDescription("Home selected").assertIsFocused()
+
+        val fresh = homeContent()
+        composeRule.runOnIdle { content.value = fresh.copy(featured = fresh.featured + fresh.rails.last().items) }
+
+        composeRule.onNodeWithContentDescription("Home selected").assertIsFocused()
+        composeRule.onNodeWithContentDescription("Hero Featured One").assertExists()
+    }
+
+    @Test
     fun shouldPositionFirstRailBelowHero() {
         setHomeCatalog()
 

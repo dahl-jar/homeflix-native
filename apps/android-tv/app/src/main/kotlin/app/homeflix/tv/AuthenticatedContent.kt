@@ -26,9 +26,9 @@ import app.homeflix.tv.feature.library.LibraryScreen
 import app.homeflix.tv.feature.library.LibrarySession
 import app.homeflix.tv.feature.player.PlayerApi
 import app.homeflix.tv.feature.player.PlayerGateway
-import app.homeflix.tv.feature.search.SearchApi
-import app.homeflix.tv.feature.search.SearchGateway
 import app.homeflix.tv.feature.search.SearchSession
+import app.homeflix.tv.feature.search.requests.SearchApi
+import app.homeflix.tv.feature.search.requests.SearchGateway
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.launch
