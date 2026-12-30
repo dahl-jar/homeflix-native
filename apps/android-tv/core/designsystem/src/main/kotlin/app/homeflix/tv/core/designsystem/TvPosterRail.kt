@@ -9,11 +9,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,15 +40,22 @@ fun TvPosterRail(
     showTitles: Boolean = false,
     firstCardFocusRequester: FocusRequester? = null,
 ) {
+    val listState = rememberLazyListState()
+    var hasFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(items.firstOrNull()?.id) {
+        if (!hasFocus) listState.scrollToItem(0)
+    }
     Column(modifier = modifier) {
         TvRailTitle(title)
         Spacer(Modifier.height(TvPosterRailStyle.TitleSpacing))
         LazyRow(
+            state = listState,
             contentPadding = PaddingValues(TvPosterRailStyle.FocusGutter),
             horizontalArrangement = Arrangement.spacedBy(TvPosterRailStyle.CardSpacing),
             modifier =
                 Modifier
                     .railFocusOutset(TvPosterRailStyle.FocusGutter)
+                    .onFocusChanged { hasFocus = it.hasFocus }
                     .focusRestorer(),
         ) {
             itemsIndexed(

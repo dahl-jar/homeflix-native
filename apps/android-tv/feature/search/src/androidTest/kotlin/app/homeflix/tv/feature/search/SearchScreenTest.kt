@@ -7,10 +7,12 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import app.homeflix.tv.core.catalog.MediaItem
 import app.homeflix.tv.core.designsystem.HomeflixTheme
 import app.homeflix.tv.core.designsystem.TvNavProfile
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -131,6 +133,20 @@ class SearchScreenTest {
         composeRule.onNodeWithContentDescription("Search query").assertIsFocused()
     }
 
+    @Test
+    fun shouldFocusFirstResultOnSearch() {
+        val fullSearch = CompletableDeferred<Unit>()
+        setSearchScreen(FakeSearchGateway(earlierMatches = 9, fullSearch = fullSearch))
+        composeRule.onNodeWithContentDescription("Search query").performTextInput("du")
+        composeRule.waitUntilExists("Dune card")
+        fullSearch.complete(Unit)
+        composeRule.waitUntilExists("Dune Prophecy card")
+
+        composeRule.onNodeWithContentDescription("Search query").performImeAction()
+
+        composeRule.onNodeWithContentDescription("Match 1 card").assertIsFocused()
+    }
+
     private fun setSearchScreen(
         gateway: SearchGateway,
         onMediaSelected: (String) -> Unit = {},
@@ -164,6 +180,8 @@ private class FakeSearchGateway(
     private val emptySearch: Boolean = false,
     var failSearch: Boolean = false,
     private val resolveFailure: Boolean = false,
+    private val earlierMatches: Int = 0,
+    private val fullSearch: CompletableDeferred<Unit> = CompletableDeferred(Unit),
 ) : SearchGateway {
     val resolvedIds = mutableListOf<String>()
 
@@ -178,7 +196,9 @@ private class FakeSearchGateway(
         return if (request.localOnly) {
             listOf(dune)
         } else {
-            listOf(dune, mediaItem("ext-1", "Dune Prophecy", type = "Series"))
+            fullSearch.await()
+            val earlier = List(earlierMatches) { index -> mediaItem("match-$index", "Match ${index + 1}") }
+            earlier + dune + mediaItem("ext-1", "Dune Prophecy", type = "Series")
         }
     }
 
