@@ -116,7 +116,7 @@ private fun kotlinx.serialization.json.JsonArrayBuilder.largeVideoProfile(decode
         put("Type", "Video")
         put("Codec", decoder.codec)
         putJsonArray("ApplyConditions") {
-            limitCondition("Width", HD_WIDTH + 1, "GreaterThanEqual")
+            limitCondition("Width", HD_WIDTH + 1, "GreaterThanEqual", required = true)
         }
         putJsonArray("Conditions") {
             limitCondition("VideoFramerate", decoder.maxFrameRate)
@@ -128,12 +128,13 @@ private fun kotlinx.serialization.json.JsonArrayBuilder.limitCondition(
     property: String,
     value: Int,
     comparison: String = "LessThanEqual",
+    required: Boolean = false,
 ) {
     addJsonObject {
         put("Condition", comparison)
         put("Property", property)
         put("Value", value.toString())
-        put("IsRequired", true)
+        put("IsRequired", required)
     }
 }
 

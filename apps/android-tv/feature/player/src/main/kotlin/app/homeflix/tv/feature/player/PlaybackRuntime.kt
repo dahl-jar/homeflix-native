@@ -11,9 +11,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-
-private const val STOP_TIMEOUT_MS = 3_000L
 
 @Suppress("TooManyFunctions")
 class PlaybackRuntime(
@@ -45,8 +42,10 @@ class PlaybackRuntime(
     internal var memoryMonitorJob: Job? = null
     internal var engineState = PlaybackEngineState.IDLE
     internal var bufferingStartedAtMs: Long? = null
-    internal val rejectedSourceIds = mutableSetOf<String>()
-    internal var stuckRetriedSourceId: String? = null
+    internal val attempts = SourceAttempts()
+    internal val triedAudio = mutableSetOf<Int>()
+    internal var fallbackTracks: TrackOverride? = null
+    internal var previousStop: Job? = null
 
     suspend fun start() {
         if (closed) return
@@ -65,11 +64,11 @@ class PlaybackRuntime(
     }
 
     fun play() {
-        binding?.play()
+        binding?.play() ?: update { it.copy(playWhenReady = true) }
     }
 
     fun pause() {
-        binding?.pause()
+        binding?.pause() ?: update { it.copy(playWhenReady = false) }
     }
 
     fun togglePlayback() {
@@ -87,7 +86,8 @@ class PlaybackRuntime(
         closed = true
         withContext(NonCancellable) {
             try {
-                withTimeoutOrNull(STOP_TIMEOUT_MS) { reportStopped(failed = status == PlaybackStatus.FAILED) }
+                previousStop?.cancel()
+                reportStopped(failed = status == PlaybackStatus.FAILED)
                 telemetry.log(
                     "pipeline_stopped",
                     mapOf(
@@ -200,9 +200,10 @@ class PlaybackRuntime(
 
         override fun onError(error: PlayerErrorDetails) {
             if (callbacks !== this || closed) return
-            if (error.reason == NATIVE_AUDIO_UNAVAILABLE_REASON && previousAudio != null) {
+            val audioFailed = error.reason == NATIVE_AUDIO_UNAVAILABLE_REASON
+            if (audioFailed && previousAudio != null) {
                 restoreAudio()
-            } else {
+            } else if (!audioFailed || !selectEqualAudio()) {
                 fireAndForget { if (callbacks === this) recover(error) }
             }
         }
@@ -268,10 +269,12 @@ class PlaybackRuntime(
             trackType: String,
             fields: Map<String, Any?>,
         ) {
+            if (callbacks !== this || closed) return
             telemetry.log("${trackType}_format_selected", fields)
         }
 
         override fun onPlaybackQuality(summary: String) {
+            if (callbacks !== this || closed) return
             val current = state.value
             telemetry.log(
                 "playback_quality_sample",
@@ -288,6 +291,7 @@ class PlaybackRuntime(
             trackType: String,
             decoderName: String,
         ) {
+            if (callbacks !== this || closed) return
             telemetry.log("${trackType}_decoder_initialized", mapOf("decoderName" to decoderName))
         }
 

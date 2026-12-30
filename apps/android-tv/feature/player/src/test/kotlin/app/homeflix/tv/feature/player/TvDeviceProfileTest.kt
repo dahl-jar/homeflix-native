@@ -162,6 +162,8 @@ class TvDeviceProfileTest {
                 .filter { it.getValue("Codec").jsonPrimitive.content == "hevc" }
 
         assertEquals("60", limit(profiles.first(), "Conditions", "VideoFramerate"))
+        assertEquals("false", limit(profiles.first(), "Conditions", "VideoBitrate", "IsRequired"))
+        assertEquals("true", limit(profiles.last(), "ApplyConditions", "Width", "IsRequired"))
         assertEquals("1921", limit(profiles.last(), "ApplyConditions", "Width"))
         assertEquals("30", limit(profiles.last(), "Conditions", "VideoFramerate"))
     }
@@ -170,13 +172,14 @@ class TvDeviceProfileTest {
         profile: kotlinx.serialization.json.JsonObject,
         list: String,
         property: String,
+        field: String = "Value",
     ): String =
         profile
             .getValue(list)
             .jsonArray
             .map { it.jsonObject }
             .single { it.getValue("Property").jsonPrimitive.content == property }
-            .getValue("Value")
+            .getValue(field)
             .jsonPrimitive
             .content
 

@@ -1,5 +1,7 @@
 package app.homeflix.tv.feature.player
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -66,6 +68,45 @@ class PlaybackActionsTest {
             val request = fixture.negotiations.last()
             assertEquals(2, request.trackOverride?.audioStreamIndex)
             assertEquals(2, fixture.bindings.size)
+        }
+
+    @Test
+    fun `should accept a rewind made during a transcoded track change`() =
+        runTest {
+            val fixture = RuntimeFixture(this, PlayMethod.TRANSCODE)
+            fixture.startPlayingAt(30.0, 100.0, 40.0)
+            fixture.beforeNegotiation = {
+                fixture.beforeNegotiation = {}
+                fixture.runtime.seekTo(5.0)
+            }
+
+            val tracks = fixture.runtime.snapshot.value.tracks.audioTracks
+            fixture.runtime.selectAudioTrack(tracks.last())
+            val replacement = fixture.bindings.last().callbacks
+            replacement.onFirstFrame()
+            replacement.onTimeUpdate(5.0, 100.0, 10.0, true)
+            testScheduler.runCurrent()
+
+            assertEquals(2, fixture.negotiations.size)
+            assertEquals(5.0, fixture.runtime.snapshot.value.positionSeconds)
+        }
+
+    @Test
+    fun `should drop diagnostics from a replaced player`() =
+        runTest {
+            val fixture = RuntimeFixture(this, PlayMethod.TRANSCODE)
+            val stale = fixture.startPlayingAt(30.0, 100.0, 40.0).callbacks
+            val tracks = fixture.runtime.snapshot.value.tracks.audioTracks
+            fixture.runtime.selectAudioTrack(tracks.last())
+            testScheduler.runCurrent()
+            val events = fixture.telemetryEvents.size
+
+            stale.onFormatSelected("video", emptyMap())
+            stale.onDecoderInitialized("video", "decoder")
+            stale.onPlaybackQuality("sample")
+            testScheduler.runCurrent()
+
+            assertEquals(events, fixture.telemetryEvents.size)
         }
 
     @Test
@@ -157,5 +198,99 @@ class PlaybackActionsTest {
             assertEquals(2, fixture.bindings.size)
             assertTrue(replacement.isPaused)
             assertEquals(47.0, replacement.positionSeconds)
+        }
+
+    @Test
+    fun `should keep a pause and a seek made while the old stream stops`() =
+        runTest {
+            val fixture = RuntimeFixture(this, PlayMethod.TRANSCODE)
+            fixture.startPlayingAt(30.0, 100.0, 40.0)
+            testScheduler.runCurrent()
+            val tracks = fixture.runtime.snapshot.value.tracks.audioTracks
+            fixture.sessionGateway.beforeStop = { delay(100) }
+
+            val change = launch { fixture.runtime.selectAudioTrack(tracks.last()) }
+            testScheduler.runCurrent()
+            fixture.runtime.seekTo(60.0)
+            fixture.runtime.pause()
+            change.join()
+
+            val replacement = fixture.bindings.last().snapshot()
+            assertEquals(60.0, replacement.positionSeconds)
+            assertTrue(replacement.isPaused)
+        }
+
+    @Test
+    fun `should stop the old session before starting the next`() =
+        runTest {
+            val fixture = RuntimeFixture(this, PlayMethod.TRANSCODE)
+            fixture.startPlayingAt(30.0, 100.0, 40.0)
+            testScheduler.runCurrent()
+            fixture.sessionGateway.beforeStop = { delay(100) }
+
+            val tracks = fixture.runtime.snapshot.value.tracks.audioTracks
+            fixture.runtime.selectAudioTrack(tracks.last())
+            val replacement = fixture.bindings.last()
+            replacement.callbacks.onPlayingChange(true)
+            testScheduler.advanceUntilIdle()
+
+            assertEquals(listOf("start", "stop", "start"), fixture.sessionGateway.calls)
+            assertEquals(1, fixture.sessionGateway.stopped.size)
+        }
+
+    @Test
+    fun `should restore the previous audio when the new stream fails`() =
+        runTest {
+            val fixture = RuntimeFixture(this, PlayMethod.TRANSCODE)
+            fixture.startPlayingAt(30.0, 100.0, 40.0)
+            fixture.returnedSource = "source-1"
+            val tracks = fixture.runtime.snapshot.value.tracks.audioTracks
+            fixture.runtime.selectAudioTrack(tracks.last())
+
+            fixture.bindings
+                .last()
+                .callbacks
+                .onError(PlayerErrorDetails(reason = "decoder_failed"))
+            testScheduler.runCurrent()
+
+            val request = fixture.negotiations.last()
+            assertEquals(tracks.first().streamIndex, request.trackOverride?.audioStreamIndex)
+            assertEquals(emptySet<String>(), request.excludedSourceIds)
+            assertEquals(3, fixture.bindings.size)
+            assertEquals(PlaybackNotice.AUDIO_SWITCH_FAILED, fixture.runtime.snapshot.value.notice)
+        }
+
+    @Test
+    fun `should restore the previous audio when the new stream cannot load`() =
+        runTest {
+            val fixture = RuntimeFixture(this, PlayMethod.TRANSCODE)
+            fixture.startPlayingAt(30.0, 100.0, 40.0)
+            fixture.nextBindingFailure = IllegalStateException("private failure")
+
+            val tracks = fixture.runtime.snapshot.value.tracks.audioTracks
+            fixture.runtime.selectAudioTrack(tracks.last())
+            testScheduler.runCurrent()
+
+            assertEquals(3, fixture.bindings.size)
+            assertFalse(fixture.bindings.last().disposed)
+            assertEquals(PlaybackNotice.AUDIO_SWITCH_FAILED, fixture.runtime.snapshot.value.notice)
+        }
+
+    @Test
+    fun `should report the selected tracks`() =
+        runTest {
+            val fixture = RuntimeFixture(this)
+            fixture.startPlayingAt(30.0, 100.0, 40.0)
+            testScheduler.runCurrent()
+
+            val tracks = fixture.runtime.snapshot.value.tracks
+            fixture.runtime.selectAudioTrack(tracks.audioTracks.last())
+            fixture.runtime.selectSubtitleTrack(tracks.subtitleTracks.single())
+            fixture.runtime.pause()
+            testScheduler.runCurrent()
+
+            val report = fixture.sessionGateway.progress.last()
+            assertEquals(2, report.audioStreamIndex)
+            assertEquals(3, report.subtitleStreamIndex)
         }
 }

@@ -4,10 +4,9 @@ import kotlinx.coroutines.CancellationException
 
 private const val SOURCE_FAILED_MESSAGE = "failed"
 private const val DELIVERY_REJECTED_REASON = "delivery_rejected"
-private const val STUCK_PLAYBACK_REASON = "ERROR_CODE_TIMEOUT"
-private const val STUCK_PLAYBACK_ERROR_TYPE = "playback"
 private const val RETRY_SAME_SOURCE_ACTION = "retry_same_source"
 private const val NEXT_SOURCE_ACTION = "next_source"
+private const val RESTORE_TRACKS_ACTION = "restore_tracks"
 
 internal suspend fun PlaybackRuntime.negotiateNext(
     resumeTicks: Long,
@@ -20,14 +19,14 @@ internal suspend fun PlaybackRuntime.negotiateNext(
                 item = request.item,
                 userId = request.userId,
                 startTimeTicks = resumeTicks,
-                excludedSourceIds = rejectedSourceIds.toSet(),
+                excludedSourceIds = attempts.rejected.toSet(),
                 preferredMediaSourceId = preferredSourceId ?: request.preferredMediaSourceId,
                 trackOverride = trackOverride,
                 pipeline = dependencies.pipeline,
             ),
             ::advancePipeline,
         )
-    if (next.released.mediaSourceId in rejectedSourceIds) throw NoCompatibleSourceException()
+    if (next.released.mediaSourceId in attempts.rejected) throw NoCompatibleSourceException()
     logSource(next)
     return next
 }
@@ -36,24 +35,33 @@ internal suspend fun PlaybackRuntime.negotiateAvailableSource(
     resumeTicks: Long,
     preferredSourceId: String? = null,
 ): AcceptedPlayback {
+    var preferred = preferredSourceId
     while (true) {
         try {
-            return negotiateNext(resumeTicks, trackOverride = null, preferredSourceId = preferredSourceId)
+            return negotiateNext(resumeTicks, trackOverride = null, preferredSourceId = preferred)
         } catch (failure: CancellationException) {
             throw failure
-        } catch (rejected: RejectedPlaybackSourceException) {
-            if (!rejectedSourceIds.add(rejected.mediaSourceId)) throw NoCompatibleSourceException()
-            telemetry.log(
-                "source_release_rejected",
-                mapOf(
-                    "httpStatus" to rejected.httpStatus,
-                    "failureReason" to DELIVERY_REJECTED_REASON,
-                ),
-            )
-            advancePipeline(PipelineEvent.Retry)
-            update { it.copy(status = PlaybackStatus.LOADING, reason = null) }
+        } catch (expected: Exception) {
+            if (!skipRejected(expected)) preferred = attempts.nextStalled() ?: throw expected
         }
     }
+}
+
+private fun PlaybackRuntime.skipRejected(failure: Exception): Boolean {
+    val rejection = failure as? RejectedPlaybackSourceException
+    val skipped = rejection != null && attempts.rejected.add(rejection.mediaSourceId)
+    if (skipped) {
+        telemetry.log(
+            "source_release_rejected",
+            mapOf(
+                "httpStatus" to rejection.httpStatus,
+                "failureReason" to DELIVERY_REJECTED_REASON,
+            ),
+        )
+        advancePipeline(PipelineEvent.Retry)
+        update { it.copy(status = PlaybackStatus.LOADING, reason = null) }
+    }
+    return skipped
 }
 
 internal suspend fun PlaybackRuntime.recover(error: PlayerErrorDetails) {
@@ -78,12 +86,19 @@ internal suspend fun PlaybackRuntime.recover(error: PlayerErrorDetails) {
 private suspend fun PlaybackRuntime.recoverNextSource(error: PlayerErrorDetails): Boolean {
     val (current, failedBinding) = activePlayback() ?: return false
     val sourceId = current.released.mediaSourceId
-    val retrySameSource = isStuckPlayback(error) && stuckRetriedSourceId != sourceId
-    if (retrySameSource) stuckRetriedSourceId = sourceId else rejectedSourceIds.add(sourceId)
+    val retrySameSource = attempts.retryStuck(sourceId, error)
+    val previous = fallbackTracks
+    fallbackTracks = null
+    val action =
+        when {
+            previous != null -> RESTORE_TRACKS_ACTION
+            retrySameSource -> RETRY_SAME_SOURCE_ACTION
+            else -> NEXT_SOURCE_ACTION
+        }
     telemetry.log(
         "player_failed",
         error.telemetry.ifEmpty { mapOf("errorMessage" to error.reason) } +
-            ("recoveryAction" to if (retrySameSource) RETRY_SAME_SOURCE_ACTION else NEXT_SOURCE_ACTION),
+            ("recoveryAction" to action),
     )
     advancePipeline(PipelineEvent.Failed(SOURCE_FAILED_MESSAGE))
     update { it.copy(status = PlaybackStatus.RECOVERING, reason = SOURCE_FAILED_MESSAGE) }
@@ -92,7 +107,10 @@ private suspend fun PlaybackRuntime.recoverNextSource(error: PlayerErrorDetails)
     binding = null
     failedBinding.dispose()
     reporter?.stop(finalPosition)
-    return !closed && replaceSource(finalPosition.positionTicks, sourceId.takeIf { retrySameSource })
+    val restored = previous?.takeUnless { closed }?.let { restoreTracks(it, finalPosition.positionTicks) } ?: false
+    if (!restored && !retrySameSource) attempts.reject(sourceId, error)
+    return restored ||
+        (!closed && replaceSource(finalPosition.positionTicks, sourceId.takeIf { retrySameSource }))
 }
 
 private suspend fun PlaybackRuntime.replaceSource(
@@ -116,7 +134,7 @@ private suspend fun PlaybackRuntime.replaceSource(
 
 private suspend fun PlaybackRuntime.loadRecoveredSource(next: AcceptedPlayback): Boolean =
     try {
-        loadAccepted(next)
+        loadAccepted(next, paused = !state.value.playWhenReady)
         true
     } catch (failure: CancellationException) {
         throw failure
@@ -125,9 +143,6 @@ private suspend fun PlaybackRuntime.loadRecoveredSource(next: AcceptedPlayback):
         logTerminalFailure("source_load_failed", expected)
         false
     }
-
-private fun PlaybackRuntime.isStuckPlayback(error: PlayerErrorDetails): Boolean =
-    error.reason == STUCK_PLAYBACK_REASON && error.telemetry["errorType"] == STUCK_PLAYBACK_ERROR_TYPE
 
 internal fun PlaybackRuntime.failPlayback(reason: String) {
     advancePipeline(PipelineEvent.Failed(reason))

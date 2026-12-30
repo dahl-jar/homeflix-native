@@ -1,10 +1,16 @@
 package app.homeflix.tv.feature.player
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val DEFAULT_PROGRESS_INTERVAL_MS = 10_000L
+private const val STOP_TIMEOUT_MS = 3_000L
+private const val OUTSTANDING_TIMEOUT_MS = 1_000L
 
 class PlaybackSessionReporter(
     private val gateway: SessionReportGateway,
@@ -20,6 +26,7 @@ class PlaybackSessionReporter(
     private var lastProgressAt = 0L
     private var pending: SessionSnapshot? = null
     private var forced = false
+    private var outstanding: Job? = null
 
     suspend fun start(snapshot: SessionSnapshot): Boolean =
         reports.withLock {
@@ -52,7 +59,7 @@ class PlaybackSessionReporter(
     private suspend fun reportStart(snapshot: SessionSnapshot): Boolean {
         starting = true
         return try {
-            started = send { gateway.reportStart(context, snapshot) }
+            started = sendInterruptibly { gateway.reportStart(context, snapshot) }
             started
         } finally {
             starting = false
@@ -61,7 +68,7 @@ class PlaybackSessionReporter(
 
     private suspend fun reportProgress(snapshot: SessionSnapshot): Boolean {
         forced = false
-        val sent = send { gateway.reportProgress(context, snapshot) }
+        val sent = sendInterruptibly { gateway.reportProgress(context, snapshot) }
         if (sent) lastProgressAt = now()
         return sent
     }
@@ -69,8 +76,21 @@ class PlaybackSessionReporter(
     suspend fun stop(snapshot: SessionSnapshot): Boolean {
         if (stopped) return false
         stopped = true
-        return reports.withLock { send { gateway.reportStop(context, snapshot) } }
+        return withTimeoutOrNull(STOP_TIMEOUT_MS) {
+            withTimeoutOrNull(OUTSTANDING_TIMEOUT_MS) { outstanding?.join() }
+            outstanding?.cancel()
+            reports.withLock { send { gateway.reportStop(context, snapshot) } }
+        } ?: false
     }
+
+    private suspend fun sendInterruptibly(report: suspend () -> Unit): Boolean =
+        coroutineScope {
+            var sent = false
+            val sending = launch { sent = send(report) }
+            outstanding = sending
+            sending.join()
+            sent
+        }
 
     private suspend fun send(report: suspend () -> Unit): Boolean =
         try {

@@ -117,6 +117,25 @@ class SearchControllerTest {
         }
 
     @Test
+    fun `should finish a partial search on return`() =
+        runTest {
+            val saved =
+                SearchUiState("du", SearchStatus.LibraryReady, SearchContract.merge(listOf(mediaItem("dune")), null))
+
+            controller().resume(saved)
+            runCurrent()
+            assertTrue(states.isEmpty())
+            assertEquals(listOf(SearchRequest("du", localOnly = false)), gateway.requests)
+
+            gateway.complete("du", localOnly = false, listOf(mediaItem("dune"), mediaItem("ext")))
+            runCurrent()
+
+            assertEquals(SearchStatus.Ready, states.last().status)
+            assertEquals(listOf("dune", "ext"), resultIds())
+            assertEquals(setOf("dune"), states.last().results.libraryIds)
+        }
+
+    @Test
     fun `should ignore stale results`() =
         runTest {
             val controller = controller()

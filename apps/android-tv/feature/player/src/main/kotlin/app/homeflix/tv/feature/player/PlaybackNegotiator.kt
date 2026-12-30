@@ -220,7 +220,7 @@ class PlaybackNegotiator(
             playbackInfo.mediaSources.find { it.id == resolution.mediaSource.id }
                 ?: resolution.mediaSource
         val playSessionId =
-            checkNotNull(playbackInfo.playSessionId) { "release did not return one playable source" }
+            checkNotNull(playbackInfo.playSessionId) { "release did not return a play session" }
         val playMethod =
             checkNotNull(playbackMethod(mediaSource) ?: playbackMethod(resolution.mediaSource)) {
                 "released source has no playback method"

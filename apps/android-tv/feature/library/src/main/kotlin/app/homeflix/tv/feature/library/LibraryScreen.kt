@@ -49,7 +49,6 @@ fun LibraryScreen(
     var lastPickerKind by remember(library.id) { mutableStateOf<LibraryFilterKind?>(null) }
     val pillFocusRequesters = remember { LibraryFilterKind.entries.associateWith { FocusRequester() } }
     val pager = session.pager
-    val gridState = session.grid
     val restore = remember(pager) { session.selectedId }
     val contentFocusRequester = remember { FocusRequester() }
 
@@ -61,10 +60,8 @@ fun LibraryScreen(
         gateway = gateway,
         userId = userId,
         libraryId = library.id,
-        selection = selection,
-        pager = pager,
-        gridState = gridState,
-        onState = { loaded -> session.state = loaded },
+        session = session,
+        onState = session::show,
     )
 
     LaunchedEffect(activePicker) {
@@ -82,7 +79,7 @@ fun LibraryScreen(
         restore = restore,
         selection = selection,
         options = options,
-        gridState = gridState,
+        gridState = session.grid,
         activePicker = activePicker,
         contentFocusRequester = contentFocusRequester,
         onSelectionChanged = { changed -> if (selection != changed) session.reload(changed) },
@@ -179,14 +176,17 @@ private fun LibraryLoadEffects(
     gateway: LibraryGateway,
     userId: String,
     libraryId: String,
-    selection: LibraryFilterSelection,
-    pager: LibraryPager,
-    gridState: LazyGridState,
+    session: LibrarySession,
     onState: (LibraryUiState) -> Unit,
 ) {
+    val pager = session.pager
+    val gridState = session.grid
     LaunchedEffect(pager) {
-        if (pager.nextStartIndex() != 0) return@LaunchedEffect
-        val loaded = loadPage(gateway, userId, libraryId, selection, pager)
+        if (pager.nextStartIndex() != 0) {
+            loadPage(gateway, userId, libraryId, session, refresh = true)?.let(onState)
+            return@LaunchedEffect
+        }
+        val loaded = loadPage(gateway, userId, libraryId, session)
         onState(loaded ?: LibraryUiState.Error)
         if (loaded != null) {
             gridState.scrollToItem(0)
@@ -195,7 +195,7 @@ private fun LibraryLoadEffects(
 
     LaunchedEffect(pager, gridState) {
         observeLoadMore(gridState, pager) {
-            loadPage(gateway, userId, libraryId, selection, pager)?.let(onState)
+            loadPage(gateway, userId, libraryId, session)?.let(onState)
         }
     }
 }

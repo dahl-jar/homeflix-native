@@ -65,7 +65,14 @@ class LibraryScreenTest {
 
         composeRule.onNodeWithContentDescription("Two card").assertIsFocused()
         composeRule.onNodeWithText("Drama").assertExists()
-        composeRule.runOnIdle { assertEquals(requests, gateway.pageRequests.size) }
+        composeRule.runOnIdle { assertEquals(requests + 1, gateway.pageRequests.size) }
+        composeRule.onNodeWithContentDescription("Two card").performClick()
+        gateway.items = listOf(mediaItem("item-one", "One"), mediaItem("item-three", "Three"))
+        composeRule.runOnIdle { visible.value = true }
+
+        composeRule.onNodeWithContentDescription("Three card").assertExists()
+        composeRule.onNodeWithContentDescription("Two card").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Clear filter").assertIsFocused()
     }
 
     @Test
@@ -124,6 +131,7 @@ private class FakeLibraryGateway(
     private val pagePending: Boolean = false,
 ) : LibraryGateway {
     val pageRequests = mutableListOf<LibraryPageRequest>()
+    var items = listOf(mediaItem("item-one", "One"), mediaItem("item-two", "Two"))
 
     override suspend fun fetchLibraries(userId: String): List<LibrarySummary> = listOf(moviesLibrary())
 
@@ -137,8 +145,8 @@ private class FakeLibraryGateway(
         }
         check(!pageFailure) { "library unavailable" }
         return MediaPage(
-            items = listOf(mediaItem("item-one", "One"), mediaItem("item-two", "Two")),
-            totalRecordCount = 2,
+            items = items,
+            totalRecordCount = items.size,
         )
     }
 

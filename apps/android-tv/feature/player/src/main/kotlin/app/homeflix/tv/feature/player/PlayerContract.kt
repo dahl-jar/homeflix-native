@@ -126,13 +126,13 @@ data class SessionContext(
     val pipelineId: String,
     val attemptId: String,
     val playMethod: PlayMethod,
-    val audioStreamIndex: Int,
-    val subtitleStreamIndex: Int,
 )
 
 data class SessionSnapshot(
     val positionTicks: Long,
     val isPaused: Boolean,
+    val audioStreamIndex: Int,
+    val subtitleStreamIndex: Int,
     val failed: Boolean = false,
 )
 

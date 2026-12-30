@@ -60,12 +60,13 @@ internal fun HomeMediaRail(
     rail: HomeRail,
     railFocus: HomeRailFocus,
     selectedId: String?,
+    takesFocus: Boolean,
     onFocused: (MediaItem) -> Unit,
     onMediaSelected: (String) -> Unit,
 ) {
     val target = remember(rail) { rail.items.indexOfFirst { it.id == selectedId }.coerceAtLeast(0) }
     val listState = remember(rail) { LazyListState(target) }
-    var restoring by remember(rail) { mutableStateOf(true) }
+    var restoring by remember(rail) { mutableStateOf(takesFocus) }
     Column(modifier = Modifier.height(RAIL_SLOT_HEIGHT)) {
         Text(
             text = rail.title,

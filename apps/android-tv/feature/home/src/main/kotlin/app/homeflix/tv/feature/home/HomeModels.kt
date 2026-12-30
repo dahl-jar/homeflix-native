@@ -16,6 +16,7 @@ data class HomeRail(
 data class HomeContent(
     val featured: List<MediaItem>,
     val rails: List<HomeRail>,
+    val missing: Set<String> = emptySet(),
 )
 
 data class HomeViewer(

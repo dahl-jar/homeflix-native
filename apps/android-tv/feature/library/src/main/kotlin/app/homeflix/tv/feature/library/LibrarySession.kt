@@ -12,6 +12,11 @@ class LibrarySession {
     internal val grid = LazyGridState()
     internal var selectedId: String? = null
 
+    internal fun show(loaded: LibraryUiState) {
+        if (loaded is LibraryUiState.Content && loaded.items.none { it.id == selectedId }) selectedId = null
+        state = loaded
+    }
+
     internal fun reload(filters: LibraryFilterSelection) {
         selection = filters
         pager = LibraryPager()

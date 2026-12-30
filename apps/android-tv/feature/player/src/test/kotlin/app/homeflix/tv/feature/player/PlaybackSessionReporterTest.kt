@@ -2,6 +2,8 @@ package app.homeflix.tv.feature.player
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -105,6 +107,31 @@ class PlaybackSessionReporterTest {
             assertEquals(snapshot(20, isPaused = true), gateway.calls.last().snapshot)
         }
 
+    @Test
+    fun `should report the stop while the start hangs`() =
+        runTest {
+            val reporter = reporter()
+            gateway.beforeStart = { awaitCancellation() }
+            val start = launch(start = CoroutineStart.UNDISPATCHED) { reporter.start(snapshot(0)) }
+
+            assertTrue(reporter.stop(snapshot(positionTicks = 5)))
+            start.join()
+
+            assertEquals(listOf("stop"), gateway.calls.map(RecordedReport::kind))
+        }
+
+    @Test
+    fun `should send a slow start before the stop`() =
+        runTest {
+            val reporter = reporter()
+            gateway.beforeStart = { delay(100) }
+            launch(start = CoroutineStart.UNDISPATCHED) { reporter.start(snapshot(0)) }
+
+            reporter.stop(snapshot(positionTicks = 5))
+
+            assertEquals(listOf("start", "stop"), gateway.calls.map(RecordedReport::kind))
+        }
+
     private fun reporter(): PlaybackSessionReporter =
         PlaybackSessionReporter(
             gateway = gateway,
@@ -116,7 +143,14 @@ class PlaybackSessionReporterTest {
         positionTicks: Long,
         isPaused: Boolean = false,
         failed: Boolean = false,
-    ): SessionSnapshot = SessionSnapshot(positionTicks = positionTicks, isPaused = isPaused, failed = failed)
+    ): SessionSnapshot =
+        SessionSnapshot(
+            positionTicks = positionTicks,
+            isPaused = isPaused,
+            audioStreamIndex = 1,
+            subtitleStreamIndex = -1,
+            failed = failed,
+        )
 
     private fun sessionContext(): SessionContext =
         SessionContext(
@@ -126,8 +160,6 @@ class PlaybackSessionReporterTest {
             pipelineId = "native-abc",
             attemptId = "native-abc-a1",
             playMethod = PlayMethod.DIRECT_PLAY,
-            audioStreamIndex = 1,
-            subtitleStreamIndex = -1,
         )
 }
 

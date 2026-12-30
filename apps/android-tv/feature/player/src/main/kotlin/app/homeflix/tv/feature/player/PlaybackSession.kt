@@ -18,7 +18,10 @@ internal suspend fun PlaybackRuntime.loadAccepted(
     try {
         install(next, nextBinding)
         if (closed) return
-        resumeSeconds?.let(nextBinding::seekTo)
+        if (resumeSeconds != null) {
+            positionTracker?.armUserSeek(resumeSeconds)
+            nextBinding.seekTo(resumeSeconds)
+        }
         if (paused) nextBinding.pause()
         installed = true
     } finally {
@@ -38,6 +41,8 @@ private suspend fun PlaybackRuntime.install(
     nextBinding: PlayerBinding,
 ) {
     previousAudio = null
+    fallbackTracks = null
+    triedAudio.clear()
     accepted = next
     started = false
     firstFrameRendered = false
@@ -98,8 +103,6 @@ private fun PlaybackRuntime.sessionContext(next: AcceptedPlayback): SessionConte
         pipelineId = next.released.pipelineId,
         attemptId = next.released.attemptId,
         playMethod = next.released.playMethod,
-        audioStreamIndex = next.released.audioStreamIndex,
-        subtitleStreamIndex = next.released.subtitleStreamIndex,
     )
 
 internal fun PlaybackRuntime.sessionSnapshot(
@@ -111,6 +114,8 @@ internal fun PlaybackRuntime.sessionSnapshot(
     return SessionSnapshot(
         positionTicks = (positionSeconds * SESSION_TICKS_PER_SECOND).toLong(),
         isPaused = player.isPaused,
+        audioStreamIndex = selectedAudioIndex,
+        subtitleStreamIndex = selectedSubtitleIndex,
         failed = failed,
     )
 }
@@ -125,12 +130,17 @@ internal fun PlaybackRuntime.startPlaybackOnce() {
     if (started || closed) return
     val activeBinding = binding ?: return
     started = true
+    fallbackTracks = null
     update { it.copy(status = PlaybackStatus.PLAYING) }
     advancePipeline(PipelineEvent.Playing)
     reporter?.let { activeReporter ->
         val current = sessionSnapshot(activeBinding)
         telemetry.log("playback_started", mapOf("videoCurrentTime" to state.value.positionSeconds))
-        fireAndForget { activeReporter.start(current) }
+        val stopping = previousStop
+        fireAndForget {
+            stopping?.join()
+            activeReporter.start(current)
+        }
     }
 }
 

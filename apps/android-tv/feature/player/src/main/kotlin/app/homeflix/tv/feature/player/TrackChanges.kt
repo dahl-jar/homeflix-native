@@ -2,6 +2,7 @@ package app.homeflix.tv.feature.player
 
 import app.homeflix.tv.core.network.ApiException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 private const val NO_SUBTITLE_STREAM_INDEX = -1
 
@@ -30,17 +31,6 @@ internal suspend fun PlaybackRuntime.changeAudio(track: PlaybackTrack) {
                 audioStreamIndex = track.streamIndex,
                 subtitleStreamIndex = selectedSubtitleIndex,
             ),
-        )
-    }
-}
-
-internal fun PlaybackRuntime.restoreAudio() {
-    val previous = previousAudio
-    previousAudio = null
-    update {
-        it.copy(
-            tracks = it.tracks.copy(selectedAudioTrack = previous),
-            notice = PlaybackNotice.AUDIO_SWITCH_FAILED,
         )
     }
 }
@@ -127,7 +117,10 @@ private suspend fun PlaybackRuntime.replaceTracks(
         if (next == null || closed) return
         val target = requestedSeek ?: positionTicks(activeBinding).toDouble() / SESSION_TICKS_PER_SECOND
         if (!next.videoSource.timeline(next.startSeconds).requiresNewStream(target)) {
-            commitTrackOverride(activeBinding, next, target)
+            val previous =
+                TrackOverride(trackOverride.mediaSourceId, selectedAudioIndex, selectedSubtitleIndex)
+                    .takeIf { trackOverride.audioStreamIndex != selectedAudioIndex }
+            commitTrackOverride(activeBinding, next, target, previous)
             return
         }
         resumeTicks = (target * SESSION_TICKS_PER_SECOND).toLong()
@@ -157,19 +150,23 @@ private suspend fun PlaybackRuntime.commitTrackOverride(
     activeBinding: PlayerBinding,
     next: AcceptedPlayback,
     resumeSeconds: Double,
+    previous: TrackOverride?,
 ) {
-    val wasPaused = activeBinding.snapshot().isPaused
-    reportStopped(failed = false)
-    if (!closed) {
-        callbacks = null
-        activeBinding.dispose()
-        pendingRecoveryError = null
-        binding = null
-        try {
-            loadAccepted(next, resumeSeconds, wasPaused)
-        } catch (failure: CancellationException) {
-            throw failure
-        } catch (expected: Exception) {
+    val last = sessionSnapshot(activeBinding)
+    val stopping = reporter
+    previousStop = scope.launch { stopping?.stop(last) }
+    callbacks = null
+    activeBinding.dispose()
+    pendingRecoveryError = null
+    binding = null
+    try {
+        loadAccepted(next, resumeSeconds, last.isPaused)
+        fallbackTracks = previous
+    } catch (failure: CancellationException) {
+        throw failure
+    } catch (expected: Exception) {
+        val resumeTicks = (resumeSeconds * SESSION_TICKS_PER_SECOND).toLong()
+        if (previous == null || !restoreTracks(previous, resumeTicks)) {
             handleTrackOverrideFailure(expected, manualSubtitleChange = false)
         }
     }
@@ -223,7 +220,7 @@ internal val PlaybackRuntime.selectedSubtitleIndex: Int
             ?.streamIndex
             ?: NO_SUBTITLE_STREAM_INDEX
 
-private fun PlaybackRuntime.updateSelectedTracks(
+internal fun PlaybackRuntime.updateSelectedTracks(
     audioStreamIndex: Int? = null,
     subtitleStreamIndex: Int? = null,
 ) {

@@ -23,6 +23,26 @@ internal fun compatibleAudioOverride(
     }
 }
 
+internal fun PlaybackRuntime.selectEqualAudio(): Boolean {
+    val streams =
+        accepted
+            ?.takeIf { it.released.playMethod == PlayMethod.DIRECT_PLAY }
+            ?.mediaSource
+            ?.mediaStreams
+            .orEmpty()
+    val failed = streams.find { it.index == selectedAudioIndex }
+    triedAudio += selectedAudioIndex
+    val next = streams.firstOrNull { failed != null && it.index !in triedAudio && equivalentAudio(it, failed) }
+    val track =
+        state.value.tracks.audioTracks
+            .find { it.streamIndex == next?.index }
+    if (track != null) {
+        updateSelectedTracks(audioStreamIndex = track.streamIndex)
+        binding?.selectNativeAudioTrack(track.typeOrdinal)
+    }
+    return track != null
+}
+
 private fun equivalentAudio(
     candidate: MediaStreamDto,
     selected: MediaStreamDto,

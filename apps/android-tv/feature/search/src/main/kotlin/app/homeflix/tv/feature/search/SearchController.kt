@@ -1,5 +1,6 @@
 package app.homeflix.tv.feature.search
 
+import app.homeflix.tv.core.catalog.MediaItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -35,6 +36,17 @@ class SearchController(
             }
     }
 
+    fun resume(saved: SearchUiState) {
+        if (saved.status == SearchStatus.Loading || saved.status == SearchStatus.Debouncing) onQuery(saved.query)
+        if (saved.status != SearchStatus.LibraryReady) return
+        dispose()
+        active =
+            scope.launch {
+                val request = SearchRequest(saved.query.trim(), localOnly = false)
+                publish(saved.query, saved.results.items, attempt { gateway.search(userId, request) })
+            }
+    }
+
     fun select(
         itemId: String,
         onResolved: (String?) -> Unit,
@@ -67,7 +79,14 @@ class SearchController(
             }
         }
         val merged = mergedTask.await()
-        val library = libraryTask.await().orEmpty()
+        publish(query, libraryTask.await().orEmpty(), merged)
+    }
+
+    private fun publish(
+        query: String,
+        library: List<MediaItem>,
+        merged: List<MediaItem>?,
+    ) {
         val status = if (merged == null) SearchStatus.Error else SearchStatus.Ready
         onState(SearchUiState(query, status, SearchContract.merge(library, merged)))
     }

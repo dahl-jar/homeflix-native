@@ -198,4 +198,86 @@ class SourceRecoveryTest {
             assertEquals("IllegalStateException", failure.getValue("errorType").jsonPrimitive.content)
             assertFalse(failure.toString().contains("fake-secret"))
         }
+
+    @Test
+    fun `should retry a stalled source once after the others fail`() =
+        runTest {
+            val fixture = RuntimeFixture(this)
+            fixture.availableSources = setOf("source-1")
+            fixture.runtime.start()
+
+            fixture.stall()
+            runCurrent()
+            assertEquals("source-1", fixture.negotiations.last().preferredMediaSourceId)
+            assertEquals(2, fixture.bindings.size)
+
+            fixture.stall()
+            runCurrent()
+            assertEquals(2, fixture.bindings.size)
+            assertEquals(PlaybackStatus.FAILED, fixture.runtime.snapshot.value.status)
+        }
+
+    @Test
+    fun `should stay paused after recovery`() =
+        runTest {
+            val fixture = RuntimeFixture(this)
+            val binding = fixture.startPlayingAt(30.0, 100.0, 40.0)
+            fixture.runtime.pause()
+
+            binding.callbacks.onError(PlayerErrorDetails(reason = "decoder_failed"))
+            runCurrent()
+
+            assertEquals(2, fixture.bindings.size)
+            assertTrue(fixture.bindings.last().isPaused)
+        }
+
+    @Test
+    fun `should keep a pause made during recovery`() =
+        runTest {
+            val fixture = RuntimeFixture(this)
+            val binding = fixture.startPlayingAt(30.0, 100.0, 40.0)
+            fixture.beforeNegotiation = { fixture.runtime.togglePlayback() }
+
+            binding.callbacks.onError(PlayerErrorDetails(reason = "decoder_failed"))
+            runCurrent()
+
+            assertTrue(fixture.bindings.last().isPaused)
+        }
+
+    @Test
+    fun `should try an equal track when the first audio is unsupported`() =
+        runTest {
+            val fixture = RuntimeFixture(this)
+            fixture.extraStreams = listOf(fixtureStream(index = 4, type = "Audio", language = "eng", channels = 2))
+            fixture.runtime.start()
+            val binding = fixture.bindings.single()
+            val unavailable = PlayerErrorDetails(reason = "native_audio_unavailable")
+
+            binding.callbacks.onError(unavailable)
+            runCurrent()
+
+            assertEquals(listOf(0, 2), binding.nativeAudioSelections)
+            assertEquals(
+                4,
+                fixture.runtime.snapshot.value.tracks.selectedAudioTrack
+                    ?.streamIndex,
+            )
+            assertEquals(1, fixture.negotiations.size)
+
+            binding.callbacks.onError(unavailable)
+            runCurrent()
+            assertEquals(setOf("source-1"), fixture.negotiations.last().excludedSourceIds)
+        }
+
+    private fun RuntimeFixture.stall() {
+        val callbacks = bindings.last().callbacks
+        callbacks.onPlaybackStateChange(PlaybackEngineState.BUFFERING, playWhenReady = true)
+        nowMs += 30_000
+        callbacks.onTimeUpdate(
+            positionSeconds = 30.0,
+            durationSeconds = 1_000.0,
+            bufferedSeconds = 30.0,
+            playbackAdvanced = false,
+        )
+    }
 }

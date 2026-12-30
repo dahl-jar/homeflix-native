@@ -69,7 +69,7 @@ fun SearchScreen(
     }
     LaunchedEffect(Unit) {
         if (restore == null) focus.content.requestFocus()
-        if (state.status in listOf(SearchStatus.Loading, SearchStatus.Debouncing)) controller.onQuery(state.query)
+        controller.resume(state)
     }
     LaunchedEffect(gateway, userId) {
         if (session.popular.isEmpty()) session.popular = attempt { gateway.fetchPopular(userId) }.orEmpty()

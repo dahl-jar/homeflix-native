@@ -4,6 +4,7 @@ import app.homeflix.tv.core.catalog.MediaItem
 
 object HomePolicy {
     const val CONTINUE_RAIL_ID = "continue"
+    const val FEATURED_ID = "featured"
 
     private const val FEATURED_LIMIT = 8
 
@@ -18,6 +19,22 @@ object HomePolicy {
             .take(FEATURED_LIMIT)
 
     fun nonEmptyRails(rails: List<HomeRail>): List<HomeRail> = rails.filter { it.items.isNotEmpty() }
+
+    fun keepMissing(
+        loaded: HomeContent,
+        previous: HomeContent?,
+    ): HomeContent {
+        if (previous == null || loaded.missing.isEmpty()) return loaded
+        val rails = loaded.rails.toMutableList()
+        previous.rails.forEachIndexed { index, rail ->
+            if (rail.id in loaded.missing) {
+                val before = previous.rails.take(index).mapTo(HashSet(), HomeRail::id)
+                rails.add(rails.indexOfLast { it.id in before } + 1, rail)
+            }
+        }
+        val featured = if (FEATURED_ID in loaded.missing) previous.featured else loaded.featured
+        return loaded.copy(featured = featured, rails = rails)
+    }
 
     fun continueRail(content: HomeContent): HomeRail? = content.rails.firstOrNull { it.id == CONTINUE_RAIL_ID }
 

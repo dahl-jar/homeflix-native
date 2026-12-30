@@ -21,8 +21,10 @@ internal class RuntimeFixture(
     var progressive = false
     var returnedSource: String? = null
     var audioStreamIndex = 1
+    var extraStreams = emptyList<MediaStreamDto>()
     var beforeNegotiation: suspend () -> Unit = {}
     var failNextNegotiation = false
+    var availableSources = emptySet<String>()
     var rejectNextNegotiation = false
     var nowMs = 0L
 
@@ -50,7 +52,9 @@ internal class RuntimeFixture(
                         negotiations.add(request)
                         beforeNegotiation()
                         negotiationFailure?.let { throw it }
-                        if (failNextNegotiation) throw NoCompatibleSourceException()
+                        val exhausted =
+                            availableSources.isNotEmpty() && (availableSources - request.excludedSourceIds).isEmpty()
+                        if (failNextNegotiation || exhausted) throw NoCompatibleSourceException()
                         if (rejectNextNegotiation) {
                             rejectNextNegotiation = false
                             onEvent(
@@ -168,7 +172,7 @@ internal class RuntimeFixture(
                         "/videos/item-1/main.m3u8"
                     },
                 transcodingSubProtocol = if (staticDirectStream) null else "hls",
-                mediaStreams = fixtureStreams(),
+                mediaStreams = fixtureStreams() + extraStreams,
             )
         val released =
             ReleasedPlayback(
@@ -209,7 +213,7 @@ private fun fixtureStreams(): List<MediaStreamDto> =
         fixtureStream(index = 3, type = "Subtitle", language = "eng", isExternal = false),
     )
 
-private fun fixtureStream(
+internal fun fixtureStream(
     index: Int,
     type: String,
     language: String,
