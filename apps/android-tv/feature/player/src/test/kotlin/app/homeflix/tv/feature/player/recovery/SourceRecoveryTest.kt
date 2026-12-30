@@ -397,4 +397,21 @@ class SourceRecoveryTest {
             assertTrue(fixture.bindings.last().isPaused)
             assertFalse(fixture.runtime.snapshot.value.playWhenReady)
         }
+
+    @Test
+    fun `should stay closed when a source is rejected after the close`() =
+        runTest {
+            val fixture = RuntimeFixture(this)
+            val binding = fixture.startPlayingAt(30.0, 100.0, 40.0)
+            fixture.beforeNegotiation = {
+                fixture.runtime.stop()
+                fixture.rejectNextNegotiation = true
+            }
+
+            binding.callbacks.onError(PlayerErrorDetails(reason = "decoder_failed"))
+            runCurrent()
+
+            assertEquals(PlaybackStatus.ENDED, fixture.runtime.snapshot.value.status)
+            assertEquals(2, fixture.negotiations.size)
+        }
 }
