@@ -59,13 +59,13 @@ internal suspend fun PlaybackRuntime.negotiateAvailableSource(
         } catch (failure: CancellationException) {
             throw failure
         } catch (expected: Exception) {
-            if (!skipRejected(expected)) preferred = stalledAfter(expected) ?: throw expected
+            if (closed || !skipRejected(expected)) preferred = stalledAfter(expected) ?: throw expected
         }
     }
 }
 
 private fun PlaybackRuntime.stalledAfter(failure: Exception): String? =
-    if (failure is NoCompatibleSourceException) attempts.nextStalled() else null
+    if (!closed && failure is NoCompatibleSourceException) attempts.nextStalled() else null
 
 private fun PlaybackRuntime.skipRejected(failure: Exception): Boolean {
     val rejection = failure as? RejectedPlaybackSourceException
