@@ -23,8 +23,8 @@ internal suspend fun PlaybackRuntime.negotiateAtSeek(
 private fun secondsToTicks(seconds: Double): Long = (seconds * SESSION_TICKS_PER_SECOND).toLong()
 
 internal fun PlaybackRuntime.seekPosition(seconds: Double) {
-    val current = accepted ?: return
     requestedSeek = seconds
+    val current = accepted ?: return
     if (current.videoSource.timeline(current.startSeconds).requiresNewStream(seconds)) {
         val tracks = TrackOverride(current.released.mediaSourceId, selectedAudioIndex, selectedSubtitleIndex)
         if (!recovering) fireAndForget { overrideTracks(tracks, seekSeconds = requestedSeek) }

@@ -412,4 +412,52 @@ class PlaybackActionsTest {
             assertEquals(PlaybackStatus.ENDED, fixture.runtime.snapshot.value.status)
             assertEquals(1, fixture.sessionGateway.stopped.size)
         }
+
+    @Test
+    fun `should send waiting stops before the last one on close`() =
+        runTest {
+            val fixture = RuntimeFixture(this, PlayMethod.TRANSCODE)
+            fixture.startPlayingAt(30.0, 100.0, 40.0)
+            testScheduler.runCurrent()
+            var wait = 200L
+            fixture.sessionGateway.beforeStop = { delay(wait.also { wait = 0 }) }
+            val tracks = fixture.runtime.snapshot.value.tracks
+            fixture.runtime.selectAudioTrack(tracks.audioTracks.last())
+            fixture.runtime.selectSubtitleTrack(tracks.subtitleTracks.single())
+            fixture.bindings.last().positionSeconds = 50.0
+            fixture.bindings
+                .last()
+                .callbacks
+                .onSeek(50.0)
+
+            fixture.runtime.stop()
+
+            assertEquals(3, fixture.sessionGateway.stopped.size)
+            assertEquals(
+                500_000_000L,
+                fixture.sessionGateway.stopped
+                    .last()
+                    .positionTicks,
+            )
+        }
+
+    @Test
+    fun `should keep a seek made after the new audio did not load`() =
+        runTest {
+            val fixture = RuntimeFixture(this, PlayMethod.TRANSCODE)
+            fixture.startPlayingAt(30.0, 100.0, 40.0)
+            fixture.nextBindingFailure = IllegalStateException("private failure")
+            fixture.beforeNegotiation = {
+                fixture.beforeNegotiation = { fixture.runtime.seekTo(60.0) }
+            }
+
+            fixture.runtime.selectAudioTrack(
+                fixture.runtime.snapshot.value.tracks.audioTracks
+                    .last(),
+            )
+            testScheduler.advanceUntilIdle()
+
+            assertEquals(3, fixture.bindings.size)
+            assertEquals(60.0, fixture.bindings.last().positionSeconds)
+        }
 }

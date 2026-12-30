@@ -7,7 +7,6 @@ import app.homeflix.tv.feature.player.recovery.failPlayback
 import app.homeflix.tv.feature.player.recovery.negotiateNext
 import app.homeflix.tv.feature.player.recovery.recover
 import app.homeflix.tv.feature.player.session.AcceptedPlayback
-import app.homeflix.tv.feature.player.session.PLAYBACK_UNAVAILABLE_MESSAGE
 import app.homeflix.tv.feature.player.session.PlaybackNotice
 import app.homeflix.tv.feature.player.session.PlaybackRuntime
 import app.homeflix.tv.feature.player.session.PlaybackTrack
@@ -15,7 +14,6 @@ import app.homeflix.tv.feature.player.session.PlayerBinding
 import app.homeflix.tv.feature.player.session.SESSION_TICKS_PER_SECOND
 import app.homeflix.tv.feature.player.session.TimelineMode
 import app.homeflix.tv.feature.player.session.loadAccepted
-import app.homeflix.tv.feature.player.session.logTerminalFailure
 import app.homeflix.tv.feature.player.session.positionTicks
 import app.homeflix.tv.feature.player.session.seekPosition
 import app.homeflix.tv.feature.player.session.sessionSnapshot
@@ -205,8 +203,7 @@ private fun PlaybackRuntime.handleTrackOverrideFailure(
     }
     if (!manualSubtitleChange) {
         suppressPipelineEvents = false
-        failPlayback(PLAYBACK_UNAVAILABLE_MESSAGE)
-        logTerminalFailure("track_override_failed", failure)
+        failPlayback("track_override_failed", failure)
         return
     }
     binding?.selectNativeSubtitleTrack(null)

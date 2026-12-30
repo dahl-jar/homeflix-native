@@ -360,4 +360,41 @@ class SourceRecoveryTest {
             assertFalse(current.pipeline.visible)
             assertEquals(PlaybackStatus.PAUSED, current.status)
         }
+
+    @Test
+    fun `should stay closed when recovery fails after the close`() =
+        runTest {
+            val fixture = RuntimeFixture(this)
+            val binding = fixture.startPlayingAt(30.0, 100.0, 40.0)
+            fixture.beforeNegotiation = {
+                fixture.runtime.stop()
+                fixture.failNextNegotiation = true
+            }
+
+            binding.callbacks.onError(PlayerErrorDetails(reason = "decoder_failed"))
+            runCurrent()
+
+            assertEquals(PlaybackStatus.ENDED, fixture.runtime.snapshot.value.status)
+        }
+
+    @Test
+    fun `should stay paused after a second failure`() =
+        runTest {
+            val fixture = RuntimeFixture(this)
+            fixture.startPlayingAt(30.0, 100.0, 40.0)
+            fixture.runtime.pause()
+            fixture.holdAudioStart = true
+
+            repeat(2) {
+                fixture.bindings
+                    .last()
+                    .callbacks
+                    .onError(PlayerErrorDetails(reason = "decoder_failed"))
+                runCurrent()
+            }
+
+            assertEquals(3, fixture.bindings.size)
+            assertTrue(fixture.bindings.last().isPaused)
+            assertFalse(fixture.runtime.snapshot.value.playWhenReady)
+        }
 }
