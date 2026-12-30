@@ -1,8 +1,6 @@
 package app.homeflix.tv.feature.library
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +23,7 @@ import app.homeflix.tv.core.designsystem.HomeflixColors
 import app.homeflix.tv.core.designsystem.HomeflixDimensions
 import app.homeflix.tv.core.designsystem.TvFocusAppearance
 import app.homeflix.tv.core.designsystem.TvFocusSurface
+import app.homeflix.tv.core.designsystem.TvSkeletonBlock
 
 @Composable
 internal fun LibraryHeader(
@@ -65,13 +64,12 @@ internal fun LibrarySkeleton(
         repeat(SKELETON_ROWS) {
             Row(horizontalArrangement = Arrangement.spacedBy(SKELETON_SPACING)) {
                 repeat(SKELETON_COLUMNS) {
-                    Box(
+                    TvSkeletonBlock(
                         modifier =
                             Modifier
                                 .weight(1f)
                                 .aspectRatio(SKELETON_POSTER_ASPECT_RATIO)
-                                .clip(RoundedCornerShape(HomeflixDimensions.CardCornerRadius))
-                                .background(HomeflixColors.Surface),
+                                .clip(RoundedCornerShape(HomeflixDimensions.CardCornerRadius)),
                     )
                 }
             }

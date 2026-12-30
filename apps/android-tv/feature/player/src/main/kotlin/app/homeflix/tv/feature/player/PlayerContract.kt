@@ -1,5 +1,7 @@
 package app.homeflix.tv.feature.player
 
+import app.homeflix.tv.feature.player.session.PlaybackRequestPolicy
+import app.homeflix.tv.feature.player.session.androidTvPlaybackPolicy
 import kotlinx.serialization.json.JsonObject
 
 data class PlayableItem(
@@ -28,6 +30,7 @@ data class MediaStreamDto(
     val isForced: Boolean,
     val isHearingImpaired: Boolean,
     val isExternal: Boolean?,
+    val codec: String? = null,
 )
 
 data class MediaSourceDto(
@@ -39,6 +42,8 @@ data class MediaSourceDto(
     val transcodingUrl: String?,
     val transcodingSubProtocol: String?,
     val mediaStreams: List<MediaStreamDto>,
+    val isRemote: Boolean? = null,
+    val container: String? = null,
 )
 
 data class PlaybackInfoResult(
@@ -98,6 +103,7 @@ data class ResolveRequest(
     val rejectedSourceIds: Set<String>,
     val preferredMediaSourceId: String?,
     val trackOverride: TrackOverride?,
+    val policy: PlaybackRequestPolicy = androidTvPlaybackPolicy(),
 )
 
 data class ReleaseRequest(
@@ -112,6 +118,7 @@ data class ReleaseRequest(
     val pipelineDecision: String,
     val audioStreamIndex: Int,
     val subtitleStreamIndex: Int,
+    val policy: PlaybackRequestPolicy = androidTvPlaybackPolicy(),
 )
 
 data class SessionContext(
@@ -121,13 +128,13 @@ data class SessionContext(
     val pipelineId: String,
     val attemptId: String,
     val playMethod: PlayMethod,
-    val audioStreamIndex: Int,
-    val subtitleStreamIndex: Int,
 )
 
 data class SessionSnapshot(
     val positionTicks: Long,
     val isPaused: Boolean,
+    val audioStreamIndex: Int,
+    val subtitleStreamIndex: Int,
     val failed: Boolean = false,
 )
 

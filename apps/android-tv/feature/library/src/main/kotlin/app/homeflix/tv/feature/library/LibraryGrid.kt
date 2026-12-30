@@ -8,7 +8,14 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.homeflix.tv.core.catalog.MediaItem
@@ -22,10 +29,12 @@ private val CARD_SPACING = 14.dp
 internal fun LibraryGrid(
     items: List<MediaItem>,
     gridState: LazyGridState,
+    restore: String?,
     contentPadding: PaddingValues,
     onMediaSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var pending by remember(gridState, restore) { mutableStateOf(restore) }
     LazyVerticalGrid(
         columns = GridCells.Fixed(GRID_COLUMNS),
         state = gridState,
@@ -40,6 +49,8 @@ internal fun LibraryGrid(
         ) { item ->
             LibraryCard(
                 item = item,
+                restore = pending == item.id,
+                onRestored = { pending = null },
                 onClick = { onMediaSelected(item.id) },
             )
         }
@@ -49,16 +60,25 @@ internal fun LibraryGrid(
 @Composable
 private fun LibraryCard(
     item: MediaItem,
+    restore: Boolean,
+    onRestored: () -> Unit,
     onClick: () -> Unit,
 ) {
+    val focus = remember { FocusRequester() }
+    if (restore) {
+        LaunchedEffect(Unit) {
+            focus.requestFocus()
+            onRestored()
+        }
+    }
     TvMediaCard(
-        name = item.name,
         imageUrl = item.primaryImageUrl ?: item.backdropImageUrl,
         playedPercentage = item.playedPercentage,
         contentDescription = "${item.name} card",
         onClick = onClick,
         modifier =
             Modifier
+                .focusRequester(focus)
                 .aspectRatio(POSTER_ASPECT_RATIO)
                 .zIndex(1f),
     )

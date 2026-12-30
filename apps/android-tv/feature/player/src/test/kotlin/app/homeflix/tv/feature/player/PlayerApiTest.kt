@@ -1,7 +1,11 @@
 package app.homeflix.tv.feature.player
 
 import app.homeflix.tv.core.network.JsonApiClient
+import app.homeflix.tv.feature.player.controls.episodeProgress
+import app.homeflix.tv.feature.player.controls.episodeRuntimeText
+import app.homeflix.tv.feature.player.session.PlaybackRequestPolicy
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -16,13 +20,17 @@ import org.junit.jupiter.api.Test
 private const val PLAYBACK_INFO_RESPONSE = """
 {
   "PlaySessionId": "session-1",
+  "ServerId": "server-one",
   "MediaSources": [{
     "Id": "source-1",
     "Name": "Remux",
+    "Container": "mkv",
+    "IsRemote": false,
     "SupportsDirectPlay": true,
     "SupportsTranscoding": true,
     "MediaStreams": [
-      {"Index": 1, "Type": "Audio", "Language": "eng", "Channels": 6},
+      {"Index": 1, "Type": "Audio", "Language": "eng", "Channels": 6,
+       "Codec": "eac3", "Profile": "Dolby Digital Plus", "BitRate": 1024000, "AudioSpatialFormat": "None"},
       {"Index": 3, "Type": "Subtitle", "Language": "eng", "IsExternal": true}
     ]
   }],
@@ -65,6 +73,8 @@ class PlayerApiTest {
             val body = Json.parseToJsonElement(client.lastBody.orEmpty()).jsonObject
             assertEquals("user-1", body.getValue("UserId").jsonPrimitive.content)
             assertEquals("true", body.getValue("PlaybackPipelineResolve").jsonPrimitive.content)
+            assertEquals("false", body.getValue("EnableDirectStream").jsonPrimitive.content)
+            assertEquals("true", body.getValue("SupportsNativeAudioTrackSelection").jsonPrimitive.content)
             assertEquals("native-abc", body.getValue("PlaybackPipelineId").jsonPrimitive.content)
             assertEquals("native-abc-a1", body.getValue("PlaybackAttemptId").jsonPrimitive.content)
             assertEquals(
@@ -90,11 +100,14 @@ class PlayerApiTest {
             assertEquals("handle-1", result.pipelineHandle)
             assertEquals(3, result.pipelineSourceCount)
             assertEquals(-1, result.pipelineSubtitleStreamIndex)
+            val mediaSource = result.mediaSources.single()
+            val firstStream = mediaSource.mediaStreams.first()
+            assertEquals("mkv", mediaSource.container)
+            assertEquals(false, mediaSource.isRemote)
+            assertEquals("eac3", firstStream.codec)
             assertEquals(
                 2,
-                result.mediaSources
-                    .single()
-                    .mediaStreams.size,
+                mediaSource.mediaStreams.size,
             )
         }
 
@@ -116,6 +129,14 @@ class PlayerApiTest {
                     pipelineDecision = "direct-play",
                     audioStreamIndex = 1,
                     subtitleStreamIndex = -1,
+                    policy =
+                        PlaybackRequestPolicy(
+                            enableDirectPlay = false,
+                            enableDirectStream = true,
+                            enableTranscoding = true,
+                            allowVideoStreamCopy = true,
+                            allowAudioStreamCopy = true,
+                        ),
                 ),
             )
 
@@ -124,6 +145,9 @@ class PlayerApiTest {
             assertEquals("handle-1", body.getValue("PlaybackPipelineHandle").jsonPrimitive.content)
             assertEquals("direct-play", body.getValue("PlaybackPipelineDecision").jsonPrimitive.content)
             assertEquals("source-1", body.getValue("MediaSourceId").jsonPrimitive.content)
+            assertEquals("false", body.getValue("EnableDirectPlay").jsonPrimitive.content)
+            assertEquals("true", body.getValue("EnableDirectStream").jsonPrimitive.content)
+            assertEquals("true", body.getValue("SupportsNativeAudioTrackSelection").jsonPrimitive.content)
         }
 
     @Test
@@ -154,19 +178,43 @@ class PlayerApiTest {
                     pipelineId = "native-abc",
                     attemptId = "native-abc-a1",
                     playMethod = PlayMethod.DIRECT_PLAY,
-                    audioStreamIndex = 1,
-                    subtitleStreamIndex = -1,
+                )
+            val snapshot =
+                SessionSnapshot(
+                    positionTicks = 100,
+                    isPaused = false,
+                    audioStreamIndex = 2,
+                    subtitleStreamIndex = 4,
                 )
 
-            api.reportStart(context, SessionSnapshot(positionTicks = 100, isPaused = false))
+            api.reportStart(context, snapshot)
             assertEquals("/Sessions/Playing", client.lastPath)
 
-            api.reportStop(context, SessionSnapshot(positionTicks = 900, isPaused = true, failed = true))
+            api.reportProgress(context, snapshot.copy(positionTicks = 500, isPaused = true))
+            assertEquals("/Sessions/Playing/Progress", client.lastPath)
+            val progress = Json.parseToJsonElement(client.lastBody.orEmpty()).jsonObject
+            assertEquals("500", progress.getValue("PositionTicks").jsonPrimitive.content)
+            assertEquals("true", progress.getValue("IsPaused").jsonPrimitive.content)
+            assertEquals("2", progress.getValue("AudioStreamIndex").jsonPrimitive.content)
+            assertEquals("4", progress.getValue("SubtitleStreamIndex").jsonPrimitive.content)
+
+            api.reportStop(context, snapshot.copy(positionTicks = 900, isPaused = true, failed = true))
             assertEquals("/Sessions/Playing/Stopped", client.lastPath)
             val stop = Json.parseToJsonElement(client.lastBody.orEmpty()).jsonObject
             assertEquals("DirectPlay", stop.getValue("PlayMethod").jsonPrimitive.content)
             assertEquals("900", stop.getValue("PositionTicks").jsonPrimitive.content)
             assertEquals("true", stop.getValue("Failed").jsonPrimitive.content)
+        }
+
+    @Test
+    fun `should send pipeline telemetry`() =
+        runTest {
+            val payload = buildJsonObject { put("event", "player_failed") }
+
+            api.logPipelineEvent(payload)
+
+            assertEquals("/ClientLog/PlaybackPipeline", client.lastPath)
+            assertEquals(payload.toString(), client.lastBody)
         }
 
     @Test
@@ -275,6 +323,7 @@ private class RecordingJsonApiClient : JsonApiClient {
     ): String {
         lastPath = path
         lastQuery = query
+        yield()
         return response
     }
 
@@ -284,6 +333,7 @@ private class RecordingJsonApiClient : JsonApiClient {
     ): String {
         lastPath = path
         lastBody = body
+        yield()
         return response
     }
 }

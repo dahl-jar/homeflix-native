@@ -32,12 +32,11 @@ class HomePolicyTest {
             )
         val rails =
             listOf(
-                HomeRail(id = "empty", title = "Empty", items = emptyList(), variant = HomeRailVariant.Poster),
+                HomeRail(id = "empty", title = "Empty", items = emptyList()),
                 HomeRail(
                     id = "recent",
                     title = "Recent",
                     items = listOf(mediaItem("item-two")),
-                    variant = HomeRailVariant.Poster,
                 ),
             )
 
@@ -46,6 +45,20 @@ class HomePolicyTest {
 
         assertEquals(listOf("item-two"), featured.map(MediaItem::id))
         assertEquals(listOf("recent"), nonEmptyRails.map(HomeRail::id))
+    }
+
+    @Test
+    fun `should keep the previous titles of failed feeds`() {
+        val old = listOf("continue", "movies", "shows").map { HomeRail(it, it, listOf(mediaItem("old"))) }
+        val previous = HomeContent(featured = listOf(mediaItem("hero")), rails = old)
+        val fresh = HomeRail("shows", "shows", listOf(mediaItem("new")))
+        val loaded = HomeContent(emptyList(), listOf(fresh), missing = setOf("featured", "movies"))
+
+        val content = HomePolicy.keepMissing(loaded, previous)
+
+        assertEquals(listOf("hero"), content.featured.map(MediaItem::id))
+        assertEquals(listOf(old[1], fresh), content.rails)
+        assertEquals(loaded, HomePolicy.keepMissing(loaded, null))
     }
 
     @Test
@@ -60,7 +73,6 @@ class HomePolicyTest {
                             id = "continue",
                             title = "Continue watching",
                             items = listOf(resumeItem),
-                            variant = HomeRailVariant.Poster,
                         ),
                     ),
             )
@@ -80,7 +92,6 @@ class HomePolicyTest {
                             id = "recent",
                             title = "Recent",
                             items = listOf(mediaItem("recent")),
-                            variant = HomeRailVariant.Poster,
                         ),
                     ),
             )
@@ -100,7 +111,6 @@ class HomePolicyTest {
                             id = "recent",
                             title = "Recent",
                             items = listOf(recentItem),
-                            variant = HomeRailVariant.Poster,
                         ),
                     ),
             )

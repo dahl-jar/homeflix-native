@@ -4,10 +4,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 object HomeflixColors {
-    val Background = Color(0xFF151313)
-    val BackgroundGradientStart = Color(0xFF301F20)
-    val BackgroundGradientMiddle = Color(0xFF201818)
-    val Surface = Color(0xFF211D1E)
+    val Background = Color(0xFF050505)
+    val BackgroundGradientStart = Color(0xFF1A1516)
+    val BackgroundGradientMiddle = Color(0xFF0D0B0B)
+    val Surface = Color(0xFF171415)
     val Focus = Color(0xFFD92830)
     val OnBackground = Color(0xFFEEECEB)
     val Muted = Color(0xFFB1ACAB)

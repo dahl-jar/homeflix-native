@@ -1,7 +1,6 @@
 package app.homeflix.tv.feature.detail
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -14,8 +13,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -25,7 +22,9 @@ import androidx.tv.material3.Text
 import app.homeflix.tv.core.catalog.MediaItem
 import app.homeflix.tv.core.designsystem.HomeflixColors
 import app.homeflix.tv.core.designsystem.TvCardImage
+import app.homeflix.tv.core.designsystem.TvFocusAppearance
 import app.homeflix.tv.core.designsystem.TvFocusSurface
+import app.homeflix.tv.core.designsystem.railFocusOutset
 
 @Composable
 internal fun DetailPosterRail(
@@ -53,21 +52,16 @@ internal fun DetailPosterRail(
     }
 }
 
-private fun Modifier.railFocusOutset(gutter: androidx.compose.ui.unit.Dp): Modifier =
-    layout { measurable, constraints ->
-        val extra = (gutter * 2).roundToPx()
-        val placeable = measurable.measure(constraints.copy(maxWidth = constraints.maxWidth + extra))
-        layout(constraints.maxWidth, placeable.height) {
-            placeable.place(-extra / 2, 0)
-        }
-    }
-
 @Composable
 internal fun DetailCastRow(cast: List<CastMember>) {
     Column {
         RailTitle("Cast")
         Spacer(Modifier.height(TITLE_ROW_SPACING))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(CAST_SPACING)) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = FOCUS_OVERFLOW_GUTTER, vertical = FOCUS_OVERFLOW_GUTTER),
+            horizontalArrangement = Arrangement.spacedBy(CAST_SPACING),
+            modifier = Modifier.railFocusOutset(FOCUS_OVERFLOW_GUTTER),
+        ) {
             items(
                 items = cast,
                 key = CastMember::id,
@@ -108,11 +102,11 @@ private fun CastCard(person: CastMember) {
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.width(CAST_CARD_WIDTH),
     ) {
-        Box(
-            modifier =
-                Modifier
-                    .size(CAST_IMAGE_SIZE)
-                    .clip(CircleShape),
+        TvFocusSurface(
+            contentDescription = person.name,
+            onClick = null,
+            appearance = TvFocusAppearance(shape = CircleShape),
+            modifier = Modifier.size(CAST_IMAGE_SIZE),
         ) {
             TvCardImage(person.imageUrl)
         }
@@ -129,7 +123,7 @@ private fun CastCard(person: CastMember) {
 }
 
 private val TITLE_ROW_SPACING = 10.dp
-private val FOCUS_OVERFLOW_GUTTER = 12.dp
+internal val FOCUS_OVERFLOW_GUTTER = 12.dp
 private val CARD_SPACING = 14.dp
 private val POSTER_WIDTH = 108.dp
 private val POSTER_HEIGHT = 162.dp

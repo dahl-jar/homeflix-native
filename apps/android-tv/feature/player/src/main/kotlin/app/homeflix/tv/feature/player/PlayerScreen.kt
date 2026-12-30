@@ -3,60 +3,55 @@ package app.homeflix.tv.feature.player
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.compose.PlayerSurface
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.*
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.ui.compose.ContentFrame
 import androidx.tv.material3.Text
 import app.homeflix.tv.core.designsystem.HomeflixColors
-import app.homeflix.tv.core.designsystem.TvFocusAppearance
-import app.homeflix.tv.core.designsystem.TvFocusSurface
+import app.homeflix.tv.feature.player.controls.BackAction
+import app.homeflix.tv.feature.player.controls.EpisodeMenuSheet
+import app.homeflix.tv.feature.player.controls.NextEpisodePrompt
+import app.homeflix.tv.feature.player.controls.NextEpisodeUiState
+import app.homeflix.tv.feature.player.controls.PlayerActionCallbacks
+import app.homeflix.tv.feature.player.controls.PlayerControlsFocus
+import app.homeflix.tv.feature.player.controls.PlayerControlsPanel
+import app.homeflix.tv.feature.player.controls.PlayerControlsState
+import app.homeflix.tv.feature.player.controls.PlayerFailure
+import app.homeflix.tv.feature.player.controls.PlayerNotice
+import app.homeflix.tv.feature.player.controls.SCRUB_COMMIT_DELAY_MS
+import app.homeflix.tv.feature.player.controls.SkipSegmentButton
+import app.homeflix.tv.feature.player.controls.SkipSegmentsState
+import app.homeflix.tv.feature.player.controls.TrackMenuKind
+import app.homeflix.tv.feature.player.controls.TrackMenuSheet
+import app.homeflix.tv.feature.player.controls.activeSegment
+import app.homeflix.tv.feature.player.controls.backAction
+import app.homeflix.tv.feature.player.controls.playerRemote
+import app.homeflix.tv.feature.player.controls.rememberNextEpisode
+import app.homeflix.tv.feature.player.controls.rememberSkipSegments
+import app.homeflix.tv.feature.player.controls.scrubTargetSeconds
+import app.homeflix.tv.feature.player.display.MatchPlaybackFrameRate
+import app.homeflix.tv.feature.player.display.PipelineOverlay
+import app.homeflix.tv.feature.player.display.SubtitleOverlay
+import app.homeflix.tv.feature.player.display.VideoContentMode
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val AUTO_HIDE_DELAY_MS = 3_500L
-private const val COUNTDOWN_TICK_MS = 1_000L
-private const val TICKS_PER_SECOND = 10_000_000L
 private val OVERLAY_MARGIN = 48.dp
-private const val LOADING_TEXT_SIZE = 16
-private val FAILURE_BUTTON_CORNER_RADIUS = 8.dp
-private val FAILURE_BUTTON_HORIZONTAL_PADDING = 16.dp
-private val FAILURE_BUTTON_VERTICAL_PADDING = 8.dp
-private val FAILURE_STACK_SPACING = 24.dp
-private val FAILURE_BUTTON_SPACING = 12.dp
-private val FailureButtonText = Color(0xFF141414)
+internal const val LOADING_TEXT_SIZE = 16
 
 private sealed interface PlayerBootstrap {
     data object Loading : PlayerBootstrap
@@ -69,13 +64,26 @@ private sealed interface PlayerBootstrap {
 }
 
 @Composable
+private fun KeepPlayerScreenOn() {
+    val hostView = LocalView.current
+    DisposableEffect(hostView) {
+        val previousKeepScreenOn = hostView.keepScreenOn
+        hostView.keepScreenOn = true
+        onDispose { hostView.keepScreenOn = previousKeepScreenOn }
+    }
+}
+
+@Composable
 fun PlayerScreen(
     gateway: PlayerGateway,
     baseUrl: String,
+    mediaRequestHeaders: Map<String, String> = emptyMap(),
     userId: String,
     itemId: String,
     onExit: () -> Unit,
+    fromStart: Boolean = false,
 ) {
+    KeepPlayerScreenOn()
     var bootstrap by remember { mutableStateOf<PlayerBootstrap>(PlayerBootstrap.Loading) }
     var retryToken by remember { mutableIntStateOf(0) }
 
@@ -90,7 +98,9 @@ fun PlayerScreen(
                     } else {
                         item
                     }
-                PlayerBootstrap.Ready(playable)
+                PlayerBootstrap.Ready(
+                    if (fromStart) playable.copy(resumePositionTicks = 0) else playable,
+                )
             } catch (failure: CancellationException) {
                 throw failure
             } catch (_: Exception) {
@@ -119,10 +129,11 @@ fun PlayerScreen(
                 )
             }
             is PlayerBootstrap.Ready ->
-                key(current.item.id) {
+                key(current.item.id, gateway, baseUrl, mediaRequestHeaders, userId, LocalLifecycleOwner.current) {
                     PlayerPlayback(
                         gateway = gateway,
                         baseUrl = baseUrl,
+                        mediaRequestHeaders = mediaRequestHeaders,
                         userId = userId,
                         item = current.item,
                         onAdvance = { next -> bootstrap = PlayerBootstrap.Ready(next) },
@@ -139,54 +150,28 @@ fun PlayerScreen(
 private fun PlayerPlayback(
     gateway: PlayerGateway,
     baseUrl: String,
+    mediaRequestHeaders: Map<String, String>,
     userId: String,
     item: PlayableItem,
     onAdvance: (PlayableItem) -> Unit,
     onExit: () -> Unit,
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val player = remember { ExoPlayer.Builder(context).build() }
-    val runtime =
-        remember {
-            val deviceProfile = tvDeviceProfile(probeTvMediaCapabilities(context))
-            val negotiator =
-                PlaybackNegotiator(
-                    gateway = gateway,
-                    deviceProfile = deviceProfile,
-                    baseUrl = baseUrl,
-                    watcherFactory = PipelineProgressWatcher(gateway, scope),
-                )
-            val pipeline = negotiator.createPipeline(item)
-            PlaybackRuntime(
-                scope = scope,
-                dependencies =
-                    PlaybackRuntimeDependencies(
-                        negotiate = negotiator::negotiate,
-                        bindPlayer = ExoPlayerAdapter(player, scope)::bind,
-                        createReporter = { reporterContext -> PlaybackSessionReporter(gateway, reporterContext) },
-                        telemetry = PlaybackTelemetry(gateway = gateway, pipeline = pipeline, scope = scope),
-                        pipeline = pipeline,
-                    ),
-                request =
-                    PlaybackStartRequest(
-                        item = item,
-                        userId = userId,
-                        startTimeTicks = item.resumePositionTicks,
-                    ),
-            )
-        }
-    DisposableEffect(player) {
-        onDispose { player.release() }
-    }
-    LaunchedEffect(runtime) { runtime.start() }
-
+    val session = rememberPlayerSession(gateway, baseUrl, mediaRequestHeaders, userId, item)
+    val player = session.player
+    val runtime = session.runtime
+    PausePlaybackInBackground(player)
+    MatchPlaybackFrameRate(player)
     val snapshot by runtime.snapshot.collectAsState()
     val controls = remember { PlayerControlsState() }
+    var videoContentMode by remember { mutableStateOf(VideoContentMode.FIT) }
     var menu by remember { mutableStateOf<TrackMenuKind?>(null) }
     var episodeMenuOpen by remember { mutableStateOf(false) }
     var seriesEpisodes by remember { mutableStateOf<List<PlayableItem>>(emptyList()) }
 
+    val navigation = remember { PlayerExit(scope) { runtime.stop() } }
+    val exit: () -> Unit = { navigation.leave(onExit) }
+    val advance: (PlayableItem) -> Unit = { next -> navigation.leave { onAdvance(next) } }
     val skip = rememberSkipSegments(gateway, item, snapshot, runtime)
     val nextEpisode =
         rememberNextEpisode(
@@ -195,151 +180,147 @@ private fun PlayerPlayback(
             item = item,
             snapshot = snapshot,
             activeSegment = skip.activeSegment,
-            onAdvance = onAdvance,
-            runtime = runtime,
-            scope = scope,
+            onAdvance = advance,
+            onFinished = exit,
         )
 
     val controlsVisible = controls.visible(snapshot.status) && !snapshot.pipeline.visible
     val menuOpen = menu != null || episodeMenuOpen
+    val activeSkip = skip.activeSegment
+    val nextActive = nextEpisode.view.active
     LaunchedEffect(menuOpen) { controls.pinned = menuOpen }
-    LaunchedEffect(snapshot.status, controlsVisible, controls.pinned, controls.revision) {
+    LaunchedEffect(snapshot.status, controlsVisible, controls.pinned, controls.revision, controls.activityRevision) {
         if (controlsVisible && controls.shouldAutoHide(snapshot.status)) {
             delay(AUTO_HIDE_DELAY_MS)
             controls.hide()
         }
     }
+    LaunchedEffect(controls.scrubTargetSeconds, controls.revision) {
+        if (controls.scrubTargetSeconds == null) return@LaunchedEffect
+        delay(SCRUB_COMMIT_DELAY_MS)
+        controls.takeScrubTarget()?.let(runtime::seekTo)
+    }
 
     val rootFocus = remember { FocusRequester() }
-    LaunchedEffect(controlsVisible, menuOpen) {
-        if (!controlsVisible && !menuOpen) rootFocus.requestFocus()
+    val skipFocus = remember { FocusRequester() }
+    val nextFocus = remember { FocusRequester() }
+    LaunchedEffect(controlsVisible, menuOpen, activeSkip?.id, nextActive) {
+        val target =
+            when {
+                menuOpen -> null
+                nextActive -> nextFocus
+                controlsVisible -> null
+                activeSkip != null -> skipFocus
+                else -> rootFocus
+            }
+        target?.let { requester -> runCatching { requester.requestFocus() } }
     }
 
-    val exit: () -> Unit = {
-        scope.launch {
-            runtime.stop()
-            onExit()
-        }
+    val togglePlay: () -> Unit = {
+        runtime.togglePlayback()
+        controls.show()
+    }
+    val scrub: (Int, Int) -> Unit = { direction, repeatCount ->
+        controls.scrub(direction, repeatCount, snapshot.positionSeconds, snapshot.durationSeconds)
     }
     BackHandler {
-        when {
-            menuOpen -> {
+        when (backAction(menuOpen, controlsVisible, snapshot.status)) {
+            BackAction.CLOSE_MENU -> {
                 menu = null
                 episodeMenuOpen = false
                 controls.show()
             }
-            controlsVisible && snapshot.status == PlaybackStatus.PLAYING -> controls.hide()
-            else -> exit()
+            BackAction.HIDE -> controls.hide()
+            BackAction.EXIT -> exit()
         }
     }
+
+    val remote =
+        if (controlsVisible ||
+            menuOpen
+        ) {
+            Modifier
+        } else {
+            Modifier.playerRemote(controls, nextActive, skip, scrub, runtime::togglePlayback)
+        }
+    val callbacks =
+        PlayerActionCallbacks(
+            onExit = exit,
+            onTogglePlay = togglePlay,
+            onScrub = scrub,
+            onCommitScrub = {
+                val target = controls.takeScrubTarget()
+                if (target != null) {
+                    runtime.seekTo(target)
+                    controls.show(PlayerControlsFocus.TIMELINE)
+                } else {
+                    togglePlay()
+                }
+            },
+            onToggleVideoContentMode = {
+                videoContentMode = videoContentMode.next()
+                controls.show()
+            },
+            onOpenAudioMenu = { menu = TrackMenuKind.AUDIO },
+            onOpenSubtitleMenu = { menu = TrackMenuKind.SUBTITLES },
+            onOpenEpisodes =
+                if (item.type == "Episode" && item.seriesId != null) {
+                    {
+                        episodeMenuOpen = true
+                        scope.launch {
+                            seriesEpisodes =
+                                try {
+                                    gateway.seriesEpisodes(userId, item.seriesId, item.id)
+                                } catch (_: Exception) {
+                                    emptyList()
+                                }
+                        }
+                    }
+                } else {
+                    null
+                },
+            onPlayNext =
+                nextEpisode.view.nextEpisode?.let { next ->
+                    {
+                        advance(next)
+                    }
+                },
+        )
 
     Box(
         modifier =
             Modifier
                 .fillMaxSize()
                 .background(Color.Black)
-                .onKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown || controlsVisible || menuOpen) {
-                        false
-                    } else {
-                        when (event.key) {
-                            Key.DirectionLeft -> {
-                                runtime.seekBy(-PLAYER_SEEK_STEP_SECONDS)
-                                true
-                            }
-                            Key.DirectionRight -> {
-                                runtime.seekBy(PLAYER_SEEK_STEP_SECONDS)
-                                true
-                            }
-                            Key.DirectionCenter, Key.Enter -> {
-                                val activeSkip = skip.activeSegment
-                                if (activeSkip != null) skip.skip() else controls.show()
-                                true
-                            }
-                            Key.DirectionDown, Key.DirectionUp -> {
-                                controls.show()
-                                true
-                            }
-                            Key.MediaPlayPause -> {
-                                if (snapshot.status == PlaybackStatus.PAUSED) runtime.play() else runtime.pause()
-                                true
-                            }
-                            else -> false
-                        }
-                    }
-                }.focusRequester(rootFocus)
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown) controls.recordActivity()
+                    false
+                }.then(remote)
+                .focusRequester(rootFocus)
                 .focusable(),
     ) {
-        PlayerSurface(
+        ContentFrame(
             player = player,
+            contentScale = videoContentMode.contentScale,
             modifier = Modifier.fillMaxSize().alpha(if (snapshot.pipeline.videoVisible) 1f else 0f),
+        )
+        SubtitleOverlay(
+            cues = snapshot.subtitleCues,
+            modifier = Modifier.fillMaxSize(),
         )
 
         if (controlsVisible && !menuOpen) {
             PlayerControlsPanel(
                 item = item,
                 snapshot = snapshot,
-                callbacks =
-                    PlayerActionCallbacks(
-                        onExit = exit,
-                        onTogglePlay = {
-                            if (snapshot.status == PlaybackStatus.PAUSED) runtime.play() else runtime.pause()
-                            controls.show()
-                        },
-                        onSeekBy = { seconds ->
-                            runtime.seekBy(seconds)
-                            controls.show()
-                        },
-                        onOpenAudioMenu = { menu = TrackMenuKind.AUDIO },
-                        onOpenSubtitleMenu = { menu = TrackMenuKind.SUBTITLES },
-                        onOpenEpisodes =
-                            if (item.type == "Episode" && item.seriesId != null) {
-                                {
-                                    episodeMenuOpen = true
-                                    scope.launch {
-                                        seriesEpisodes =
-                                            try {
-                                                gateway.seriesEpisodes(userId, item.seriesId, item.id)
-                                            } catch (_: Exception) {
-                                                emptyList()
-                                            }
-                                    }
-                                }
-                            } else {
-                                null
-                            },
-                        onPlayNext =
-                            nextEpisode.view.nextEpisode?.let { next ->
-                                {
-                                    scope.launch {
-                                        runtime.stop()
-                                        onAdvance(next)
-                                    }
-                                }
-                            },
-                    ),
+                videoContentMode = videoContentMode,
+                focusTarget = controls.focusTarget,
+                scrubTargetSeconds = controls.scrubTargetSeconds,
+                callbacks = callbacks,
             )
         }
 
-        val activeSkip = skip.activeSegment
-        val overlayFree = !menuOpen && !snapshot.pipeline.visible
-        val skipVisible = overlayFree && !nextEpisode.view.active
-        if (activeSkip != null && skipVisible) {
-            SkipSegmentButton(
-                segment = activeSkip,
-                onSkip = skip.skip,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(OVERLAY_MARGIN),
-            )
-        }
-
-        if (nextEpisode.view.active && !menuOpen) {
-            NextEpisodeCard(
-                view = nextEpisode.view,
-                onPlayNext = nextEpisode.playNext,
-                onCancel = nextEpisode.cancel,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(OVERLAY_MARGIN),
-            )
-        }
+        EpisodePrompts(skip, skipFocus, nextEpisode, nextFocus, menuOpen, !menuOpen && !snapshot.pipeline.visible)
 
         val openMenu = menu
         if (openMenu != null) {
@@ -367,10 +348,7 @@ private fun PlayerPlayback(
                 onSelect = { episode ->
                     episodeMenuOpen = false
                     if (episode.id != item.id) {
-                        scope.launch {
-                            runtime.stop()
-                            onAdvance(episode)
-                        }
+                        advance(episode)
                     }
                 },
             )
@@ -381,160 +359,40 @@ private fun PlayerPlayback(
             backdropUrl = item.backdropUrl,
             progress = snapshot.pipeline,
         )
+        Box(Modifier.align(Alignment.TopCenter).padding(OVERLAY_MARGIN)) {
+            PlayerNotice(snapshot.notice, runtime::dismissNotice)
+        }
     }
 }
 
-private class SkipSegmentsState(
-    val activeSegment: SkipSegment?,
-    val skip: () -> Unit,
-)
-
 @Composable
-private fun rememberSkipSegments(
-    gateway: PlayerGateway,
-    item: PlayableItem,
-    snapshot: PlaybackSnapshot,
-    runtime: PlaybackRuntime,
-): SkipSegmentsState {
-    var segments by remember { mutableStateOf<List<SkipSegment>>(emptyList()) }
-    var dismissedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    LaunchedEffect(item.id) {
-        segments =
-            try {
-                normalizeSegments(gateway.mediaSegments(item.id))
-            } catch (_: Exception) {
-                emptyList()
-            }
-    }
-    val positionTicks = (snapshot.positionSeconds * TICKS_PER_SECOND).toLong()
-    val active = activeSegment(segments, positionTicks, dismissedIds)
-    return SkipSegmentsState(
-        activeSegment = active,
-        skip = {
-            if (active != null) {
-                runtime.seekTo(active.endTicks.toDouble() / TICKS_PER_SECOND)
-                dismissedIds = dismissedIds + active.id
-            }
-        },
-    )
-}
-
-private class NextEpisodeUiState(
-    val view: NextEpisodeView,
-    val playNext: () -> Unit,
-    val cancel: () -> Unit,
-)
-
-@Composable
-private fun rememberNextEpisode(
-    gateway: PlayerGateway,
-    userId: String,
-    item: PlayableItem,
-    snapshot: PlaybackSnapshot,
-    activeSegment: SkipSegment?,
-    onAdvance: (PlayableItem) -> Unit,
-    runtime: PlaybackRuntime,
-    scope: CoroutineScope,
-): NextEpisodeUiState {
-    var next by remember { mutableStateOf<PlayableItem?>(null) }
-    LaunchedEffect(item.id) {
-        val seriesId = item.seriesId
-        if (item.type != "Episode" || seriesId == null) return@LaunchedEffect
-        next =
-            try {
-                selectFollowingEpisode(
-                    gateway.followingEpisodes(userId, seriesId, item.id),
-                    item.id,
-                )
-            } catch (_: Exception) {
-                null
-            }
-    }
-    val countdown =
-        remember(next) {
-            NextEpisodeCountdown(
-                itemId = item.id,
-                nextEpisode = next,
-                onAdvance = { episode ->
-                    scope.launch {
-                        runtime.stop()
-                        onAdvance(episode)
-                    }
-                },
-            )
-        }
-    var view by
-        remember(countdown) {
-            mutableStateOf(NextEpisodeView(active = false, remainingSeconds = 0, nextEpisode = next))
-        }
-    val outroId = activeSegment?.takeIf { it.type == SegmentType.OUTRO }?.id
-    val ended = snapshot.status == PlaybackStatus.ENDED
-    LaunchedEffect(countdown, outroId, ended) {
-        view = countdown.update(activeSegmentOutroId = outroId, ended = ended)
-        while (view.active && view.remainingSeconds > 0) {
-            delay(COUNTDOWN_TICK_MS)
-            view = countdown.tick()
-        }
-    }
-    return NextEpisodeUiState(
-        view = view,
-        playNext = { countdown.playNext() },
-        cancel = {
-            countdown.cancel()
-            view = countdown.update(activeSegmentOutroId = outroId, ended = ended)
-        },
-    )
-}
-
-@Composable
-private fun PlayerFailure(
-    reason: String,
-    onRetry: () -> Unit,
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun BoxScope.EpisodePrompts(
+    skip: SkipSegmentsState,
+    skipFocus: FocusRequester,
+    nextEpisode: NextEpisodeUiState,
+    nextFocus: FocusRequester,
+    menuOpen: Boolean,
+    overlayFree: Boolean,
 ) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(FAILURE_STACK_SPACING),
-        modifier = modifier,
-    ) {
-        Text(
-            text = reason,
-            color = HomeflixColors.OnBackground,
-            fontSize = LOADING_TEXT_SIZE.sp,
+    val activeSkip = skip.activeSegment
+    val nextActive = nextEpisode.view.active
+    val skipVisible = overlayFree && !nextActive
+    if (activeSkip != null && skipVisible) {
+        SkipSegmentButton(
+            segment = activeSkip,
+            onSkip = skip.skip,
+            focusRequester = skipFocus,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(OVERLAY_MARGIN),
         )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(FAILURE_BUTTON_SPACING),
-        ) {
-            PlayerFailureButton(label = "Retry", onClick = onRetry)
-            PlayerFailureButton(label = "Back", onClick = onBack)
-        }
     }
-}
 
-@Composable
-private fun PlayerFailureButton(
-    label: String,
-    onClick: () -> Unit,
-) {
-    TvFocusSurface(
-        contentDescription = label,
-        onClick = onClick,
-        appearance =
-            TvFocusAppearance(
-                shape = RoundedCornerShape(FAILURE_BUTTON_CORNER_RADIUS),
-                backgroundColor = Color.White,
-            ),
-    ) {
-        Text(
-            text = label,
-            color = FailureButtonText,
-            fontSize = LOADING_TEXT_SIZE.sp,
-            modifier =
-                Modifier.padding(
-                    horizontal = FAILURE_BUTTON_HORIZONTAL_PADDING,
-                    vertical = FAILURE_BUTTON_VERTICAL_PADDING,
-                ),
+    if (nextActive && !menuOpen) {
+        NextEpisodePrompt(
+            view = nextEpisode.view,
+            onPlayNext = nextEpisode.playNext,
+            onCancel = nextEpisode.cancel,
+            focusRequester = nextFocus,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(OVERLAY_MARGIN),
         )
     }
 }

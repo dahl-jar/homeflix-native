@@ -1,14 +1,20 @@
 package app.homeflix.tv.core.network
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.SocketEffect
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import kotlin.system.measureTimeMillis
+
+private const val CALLER_LIMIT_MS = 300L
+private const val SOCKET_LIMIT_MS = 5_000L
 
 class JellyfinClientTest {
     private lateinit var server: MockWebServer
@@ -68,6 +74,25 @@ class JellyfinClientTest {
         }
 
     @Test
+    fun `should end a silent request at the caller's time limit`() =
+        runBlocking {
+            server.enqueue(MockResponse.Builder().onResponseStart(SocketEffect.Stall).build())
+            val client =
+                JellyfinClient(
+                    baseUrl = server.url("/").toString().removeSuffix("/"),
+                    deviceId = "device-one",
+                    version = "1.0.0",
+                )
+
+            val elapsed =
+                measureTimeMillis {
+                    assertEquals(null, withTimeoutOrNull(CALLER_LIMIT_MS) { client.get("/Sessions") })
+                }
+
+            assertTrue(elapsed < SOCKET_LIMIT_MS, "ended after $elapsed ms")
+        }
+
+    @Test
     fun `should reject invalid identity values`() {
         assertThrows(IllegalArgumentException::class.java) {
             JellyfinClient(baseUrl = "http://server", deviceId = "", version = "1.0.0")
@@ -118,4 +143,20 @@ class JellyfinClientTest {
             assertEquals("user-one", request.url.queryParameter("userId"))
             assertTrue(request.headers["Authorization"].orEmpty().contains("Token=\"access-token\""))
         }
+
+    @Test
+    fun `should expose authenticated media request headers`() {
+        val client =
+            JellyfinClient(
+                baseUrl = server.url("/").toString().removeSuffix("/"),
+                deviceId = "device-one",
+                version = "1.0.0",
+                token = "access-token",
+            )
+
+        val authorization = client.mediaRequestHeaders.getValue("Authorization")
+
+        assertTrue(authorization.contains("Device=\"Android TV\""))
+        assertTrue(authorization.contains("Token=\"access-token\""))
+    }
 }

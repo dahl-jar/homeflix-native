@@ -28,4 +28,6 @@ include(
     ":feature:library",
     ":feature:player",
     ":feature:profile",
+    ":feature:search",
+    ":verification:pitest-exclusions",
 )

@@ -3,6 +3,7 @@ package app.homeflix.tv.feature.detail
 import app.homeflix.tv.core.catalog.CatalogContract
 import app.homeflix.tv.core.catalog.MediaItem
 import app.homeflix.tv.core.network.JsonApiClient
+import app.homeflix.tv.core.network.lightItem
 import kotlinx.serialization.json.Json
 
 class DetailApi(
@@ -17,7 +18,7 @@ class DetailApi(
         DetailContract.detail(
             json = json,
             baseUrl = baseUrl,
-            payload = client.get("/Users/$userId/Items/$itemId"),
+            payload = client.lightItem(userId, itemId),
         )
 
     override suspend fun fetchSimilar(

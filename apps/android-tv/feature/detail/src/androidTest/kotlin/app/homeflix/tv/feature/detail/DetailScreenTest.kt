@@ -2,6 +2,7 @@ package app.homeflix.tv.feature.detail
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -29,6 +30,23 @@ class DetailScreenTest {
     }
 
     @Test
+    fun shouldFocusCastWithoutClickAction() {
+        setDetail(FakeDetailGateway(item = movie()))
+
+        composeRule
+            .onNodeWithContentDescription("Play Movie One")
+            .performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule
+            .onNodeWithContentDescription("Similar One card")
+            .performKeyInput { pressKey(Key.DirectionDown) }
+
+        composeRule
+            .onNodeWithContentDescription("Darrow")
+            .assertIsFocused()
+            .assertHasNoClickAction()
+    }
+
+    @Test
     fun shouldFireOnPlaySelected() {
         var playedId: String? = null
         setDetail(FakeDetailGateway(item = movie()), onPlaySelected = { playedId = it })
@@ -43,12 +61,15 @@ class DetailScreenTest {
     }
 
     @Test
-    fun shouldShowActionButtons() {
-        setDetail(FakeDetailGateway(item = movie()))
+    fun shouldFireOnRestartSelected() {
+        var restartedId: String? = null
+        setDetail(FakeDetailGateway(item = movie()), onRestartSelected = { restartedId = it })
 
-        composeRule.onNodeWithContentDescription("Trailer").assertExists()
-        composeRule.onNodeWithContentDescription("Mark Played").assertExists()
-        composeRule.onNodeWithContentDescription("Restart").assertExists()
+        composeRule.onNodeWithContentDescription("Restart").performClick()
+
+        composeRule.runOnIdle {
+            assertEquals("item-one", restartedId)
+        }
     }
 
     @Test
@@ -57,6 +78,19 @@ class DetailScreenTest {
 
         composeRule.onNodeWithText("Season 1").assertExists()
         composeRule.onNodeWithText("1. Episode One").assertExists()
+        composeRule.onNodeWithContentDescription("Season 2").performClick()
+        composeRule.onNodeWithText("1. Episode Two").assertExists()
+        composeRule.onNodeWithText("1. Episode One").assertDoesNotExist()
+    }
+
+    @Test
+    fun shouldRetryDetail() {
+        val gateway = FakeDetailGateway(movie(), unavailable = true)
+        setDetail(gateway)
+        gateway.unavailable = false
+        composeRule.onNodeWithContentDescription("Retry").performClick()
+
+        composeRule.onNodeWithContentDescription("Play Movie One").assertIsFocused()
     }
 
     @Test
@@ -84,10 +118,11 @@ class DetailScreenTest {
         gateway: DetailGateway,
         onMediaSelected: (String) -> Unit = {},
         onPlaySelected: (String) -> Unit = {},
+        onRestartSelected: (String) -> Unit = {},
     ) {
         composeRule.setContent {
             HomeflixTheme {
-                DetailScreenUnderTest(gateway, onMediaSelected, onPlaySelected)
+                DetailScreenUnderTest(gateway, onMediaSelected, onPlaySelected, onRestartSelected)
             }
         }
     }
@@ -98,6 +133,7 @@ private fun DetailScreenUnderTest(
     gateway: DetailGateway,
     onMediaSelected: (String) -> Unit,
     onPlaySelected: (String) -> Unit,
+    onRestartSelected: (String) -> Unit,
 ) {
     DetailScreen(
         gateway = gateway,
@@ -110,6 +146,7 @@ private fun DetailScreenUnderTest(
         onProfileSelected = {},
         onMediaSelected = onMediaSelected,
         onPlaySelected = onPlaySelected,
+        onRestartSelected = onRestartSelected,
     )
 }
 
@@ -138,12 +175,18 @@ private class PendingDetailGateway : DetailGateway {
 
 private class FakeDetailGateway(
     private val item: MediaItem,
+    var unavailable: Boolean = false,
 ) : DetailGateway {
     override suspend fun fetchDetail(
         userId: String,
         itemId: String,
-    ): DetailContent =
-        DetailContent(item = item, cast = listOf(CastMember(id = "person-one", name = "Darrow", imageUrl = null)))
+    ): DetailContent {
+        check(!unavailable)
+        return DetailContent(
+            item = item,
+            cast = listOf(CastMember(id = "person-one", name = "Darrow", imageUrl = null)),
+        )
+    }
 
     override suspend fun fetchSimilar(
         userId: String,
@@ -153,16 +196,18 @@ private class FakeDetailGateway(
     override suspend fun fetchSeasons(
         userId: String,
         seriesId: String,
-    ): List<DetailSeason> = listOf(DetailSeason(id = "season-one", name = "Season 1", indexNumber = 1))
+    ): List<DetailSeason> = listOf(DetailSeason("season-one", "Season 1", 1), DetailSeason("season-two", "Season 2", 2))
 
     override suspend fun fetchEpisodes(
         userId: String,
         seriesId: String,
         seasonId: String,
     ): List<MediaItem> =
-        listOf(
-            mediaItem(id = "episode-one", name = "Episode One", type = "Episode", indexNumber = 1),
-        )
+        if (seasonId == "season-two") {
+            listOf(mediaItem("episode-two", "Episode Two", "Episode", 1))
+        } else {
+            listOf(mediaItem("episode-one", "Episode One", "Episode", 1))
+        }
 }
 
 private fun movie(): MediaItem = mediaItem(id = "item-one", name = "Movie One")

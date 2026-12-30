@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,10 +24,10 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.unit.dp
 import app.homeflix.tv.core.catalog.LibrarySummary
 import app.homeflix.tv.core.designsystem.HomeflixColors
-import app.homeflix.tv.core.designsystem.TV_NAV_HOME_ENTRY_ID
 import app.homeflix.tv.core.designsystem.TvNavProfile
 import app.homeflix.tv.core.designsystem.TvNavigationRail
 import app.homeflix.tv.core.designsystem.libraryNavEntries
+import app.homeflix.tv.core.designsystem.libraryNavRouter
 
 @Composable
 fun LibraryScreen(
@@ -41,14 +40,16 @@ fun LibraryScreen(
     onLibrarySelected: (LibrarySummary) -> Unit,
     onMediaSelected: (String) -> Unit,
     onProfileSelected: () -> Unit,
+    onSearchSelected: () -> Unit = {},
+    session: LibrarySession = remember(userId, library.id) { LibrarySession() },
 ) {
-    var selection by remember(library.id) { mutableStateOf(LibraryFilterSelection()) }
+    val selection = session.selection
     var options by remember(library.id) { mutableStateOf(LibraryFilterOptions(emptyList(), emptyList())) }
-    var retryToken by remember(library.id) { mutableStateOf(0) }
     var activePicker by remember(library.id) { mutableStateOf<LibraryFilterKind?>(null) }
-    val pager = remember(library.id, selection, retryToken) { LibraryPager() }
-    var state by remember(pager) { mutableStateOf<LibraryUiState>(LibraryUiState.Loading) }
-    val gridState = rememberLazyGridState()
+    var lastPickerKind by remember(library.id) { mutableStateOf<LibraryFilterKind?>(null) }
+    val pillFocusRequesters = remember { LibraryFilterKind.entries.associateWith { FocusRequester() } }
+    val pager = session.pager
+    val restore = remember(pager) { session.selectedId }
     val contentFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(library.id) {
@@ -59,15 +60,14 @@ fun LibraryScreen(
         gateway = gateway,
         userId = userId,
         libraryId = library.id,
-        selection = selection,
-        pager = pager,
-        gridState = gridState,
-        onState = { loaded -> state = loaded },
+        session = session,
+        onState = session::show,
     )
 
     LaunchedEffect(activePicker) {
-        if (activePicker == null) {
-            contentFocusRequester.requestFocus()
+        if (activePicker == null && (restore == null || lastPickerKind != null)) {
+            val pillFocusRequester = lastPickerKind?.let(pillFocusRequesters::get)
+            (pillFocusRequester ?: contentFocusRequester).requestFocus()
         }
     }
 
@@ -75,20 +75,29 @@ fun LibraryScreen(
         library = library,
         libraries = libraries,
         profile = profile,
-        state = state,
+        state = session.state,
+        restore = restore,
         selection = selection,
         options = options,
-        gridState = gridState,
+        gridState = session.grid,
         activePicker = activePicker,
         contentFocusRequester = contentFocusRequester,
-        onSelectionChanged = { changed -> selection = changed },
-        onOpenPicker = { kind -> activePicker = kind },
+        onSelectionChanged = { changed -> if (selection != changed) session.reload(changed) },
+        onOpenPicker = { kind ->
+            lastPickerKind = kind
+            activePicker = kind
+        },
         onDismissPicker = { activePicker = null },
-        onRetry = { retryToken += 1 },
-        onMediaSelected = onMediaSelected,
+        pillFocusRequesters = pillFocusRequesters,
+        onRetry = { session.reload(selection) },
+        onMediaSelected = { id ->
+            session.selectedId = id
+            onMediaSelected(id)
+        },
         onHomeSelected = onHomeSelected,
         onLibrarySelected = onLibrarySelected,
         onProfileSelected = onProfileSelected,
+        onSearchSelected = onSearchSelected,
     )
 }
 
@@ -98,6 +107,7 @@ private fun LibraryScaffold(
     libraries: List<LibrarySummary>,
     profile: TvNavProfile,
     state: LibraryUiState,
+    restore: String?,
     selection: LibraryFilterSelection,
     options: LibraryFilterOptions,
     gridState: LazyGridState,
@@ -106,11 +116,13 @@ private fun LibraryScaffold(
     onSelectionChanged: (LibraryFilterSelection) -> Unit,
     onOpenPicker: (LibraryFilterKind) -> Unit,
     onDismissPicker: () -> Unit,
+    pillFocusRequesters: Map<LibraryFilterKind, FocusRequester>,
     onRetry: () -> Unit,
     onMediaSelected: (String) -> Unit,
     onHomeSelected: () -> Unit,
     onLibrarySelected: (LibrarySummary) -> Unit,
     onProfileSelected: () -> Unit,
+    onSearchSelected: () -> Unit,
 ) {
     Box(
         modifier =
@@ -121,11 +133,13 @@ private fun LibraryScaffold(
         LibraryContent(
             library = library,
             state = state,
+            restore = restore,
             selection = selection,
             options = options,
             gridState = gridState,
             contentFocusRequester = contentFocusRequester,
             onOpenPicker = onOpenPicker,
+            pillFocusRequesters = pillFocusRequesters,
             onClearRefinements = {
                 onSelectionChanged(selection.copy(genre = null, decade = null, rating = null, status = null))
             },
@@ -140,6 +154,7 @@ private fun LibraryScaffold(
             onHomeSelected = onHomeSelected,
             onLibrarySelected = onLibrarySelected,
             onProfileSelected = onProfileSelected,
+            onSearchSelected = onSearchSelected,
             modifier = Modifier.align(Alignment.TopStart),
         )
         activePicker?.let { kind ->
@@ -161,13 +176,17 @@ private fun LibraryLoadEffects(
     gateway: LibraryGateway,
     userId: String,
     libraryId: String,
-    selection: LibraryFilterSelection,
-    pager: LibraryPager,
-    gridState: LazyGridState,
+    session: LibrarySession,
     onState: (LibraryUiState) -> Unit,
 ) {
+    val pager = session.pager
+    val gridState = session.grid
     LaunchedEffect(pager) {
-        val loaded = loadPage(gateway, userId, libraryId, selection, pager)
+        if (pager.nextStartIndex() != 0) {
+            loadPage(gateway, userId, libraryId, session, refresh = true)?.let(onState)
+            return@LaunchedEffect
+        }
+        val loaded = loadPage(gateway, userId, libraryId, session)
         onState(loaded ?: LibraryUiState.Error)
         if (loaded != null) {
             gridState.scrollToItem(0)
@@ -176,7 +195,7 @@ private fun LibraryLoadEffects(
 
     LaunchedEffect(pager, gridState) {
         observeLoadMore(gridState, pager) {
-            loadPage(gateway, userId, libraryId, selection, pager)?.let(onState)
+            loadPage(gateway, userId, libraryId, session)?.let(onState)
         }
     }
 }
@@ -190,19 +209,20 @@ private fun LibraryRail(
     onHomeSelected: () -> Unit,
     onLibrarySelected: (LibrarySummary) -> Unit,
     onProfileSelected: () -> Unit,
+    onSearchSelected: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     TvNavigationRail(
         profile = profile,
         entries = libraryNavEntries(libraries, selectedId),
         contentFocusRequester = contentFocusRequester,
-        onEntrySelected = { entryId ->
-            when {
-                entryId == TV_NAV_HOME_ENTRY_ID -> onHomeSelected()
-                entryId != selectedId ->
-                    libraries.firstOrNull { candidate -> candidate.id == entryId }?.let(onLibrarySelected)
-            }
-        },
+        onEntrySelected =
+            libraryNavRouter(
+                libraries = libraries.filterNot { it.id == selectedId },
+                onHomeSelected = onHomeSelected,
+                onLibrarySelected = onLibrarySelected,
+                onSearchSelected = onSearchSelected,
+            ),
         onProfileSelected = onProfileSelected,
         modifier = modifier,
     )
@@ -212,11 +232,13 @@ private fun LibraryRail(
 private fun LibraryContent(
     library: LibrarySummary,
     state: LibraryUiState,
+    restore: String?,
     selection: LibraryFilterSelection,
     options: LibraryFilterOptions,
     gridState: LazyGridState,
     contentFocusRequester: FocusRequester,
     onOpenPicker: (LibraryFilterKind) -> Unit,
+    pillFocusRequesters: Map<LibraryFilterKind, FocusRequester>,
     onClearRefinements: () -> Unit,
     onRetry: () -> Unit,
     onMediaSelected: (String) -> Unit,
@@ -241,6 +263,7 @@ private fun LibraryContent(
             options = options,
             onOpenPicker = onOpenPicker,
             onClearRefinements = onClearRefinements,
+            pillFocusRequesters = pillFocusRequesters,
             startPadding = CONTENT_START_PADDING,
             endPadding = CONTENT_END_PADDING,
         )
@@ -265,6 +288,7 @@ private fun LibraryContent(
             is LibraryUiState.Content ->
                 LibraryGrid(
                     items = state.items,
+                    restore = restore,
                     gridState = gridState,
                     contentPadding =
                         PaddingValues(

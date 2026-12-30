@@ -1,8 +1,7 @@
 package app.homeflix.tv.feature.player
 
 import app.homeflix.tv.core.network.JsonApiClient
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
+import app.homeflix.tv.feature.player.session.PlaybackRequestPolicy
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
@@ -10,9 +9,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
-private const val BACKDROP_MAX_WIDTH = 1280
-private const val EPISODE_STILL_MAX_WIDTH = 400
-private const val IMAGE_QUALITY = 90
 private const val NEXT_UP_LIMIT = 1
 private const val FOLLOWING_EPISODES_LIMIT = 2
 
@@ -25,7 +21,7 @@ class PlayerApi(
     override suspend fun resolveAttempt(request: ResolveRequest): PlaybackInfoResult {
         val body =
             buildJsonObject {
-                putPlaybackBase(request.userId, request.startTimeTicks, request.deviceProfile)
+                putPlaybackBase(request.userId, request.startTimeTicks, request.deviceProfile, request.policy)
                 put("PlaybackPipelineId", request.pipelineId)
                 put("PlaybackAttemptId", request.attemptId)
                 put("PlaybackPipelineResolve", true)
@@ -45,7 +41,7 @@ class PlayerApi(
     override suspend fun releaseSource(request: ReleaseRequest): PlaybackInfoResult {
         val body =
             buildJsonObject {
-                putPlaybackBase(request.userId, request.startTimeTicks, request.deviceProfile)
+                putPlaybackBase(request.userId, request.startTimeTicks, request.deviceProfile, request.policy)
                 put("MediaSourceId", request.mediaSourceId)
                 put("PlaybackPipelineId", request.pipelineId)
                 put("PlaybackAttemptId", request.attemptId)
@@ -231,15 +227,17 @@ private fun kotlinx.serialization.json.JsonObjectBuilder.putPlaybackBase(
     userId: String,
     startTimeTicks: Long,
     deviceProfile: JsonObject,
+    policy: PlaybackRequestPolicy,
 ) {
     put("UserId", userId)
     put("DeviceProfile", deviceProfile)
     put("StartTimeTicks", startTimeTicks)
-    put("EnableDirectPlay", true)
-    put("EnableDirectStream", true)
-    put("EnableTranscoding", true)
-    put("AllowVideoStreamCopy", true)
-    put("AllowAudioStreamCopy", true)
+    put("EnableDirectPlay", policy.enableDirectPlay)
+    put("EnableDirectStream", policy.enableDirectStream)
+    put("EnableTranscoding", policy.enableTranscoding)
+    put("AllowVideoStreamCopy", policy.allowVideoStreamCopy)
+    put("AllowAudioStreamCopy", policy.allowAudioStreamCopy)
+    put("SupportsNativeAudioTrackSelection", true)
 }
 
 private fun sessionPayload(
@@ -253,177 +251,10 @@ private fun sessionPayload(
         put("PlaybackPipelineId", context.pipelineId)
         put("PlaybackAttemptId", context.attemptId)
         put("PlayMethod", context.playMethod.wireName)
-        put("AudioStreamIndex", context.audioStreamIndex)
-        put("SubtitleStreamIndex", context.subtitleStreamIndex)
+        put("AudioStreamIndex", snapshot.audioStreamIndex)
+        put("SubtitleStreamIndex", snapshot.subtitleStreamIndex)
         put("CanSeek", true)
         put("IsPaused", snapshot.isPaused)
         put("IsMuted", false)
         put("PositionTicks", snapshot.positionTicks)
     }
-
-@Serializable
-private data class PlaybackInfoResponse(
-    @SerialName("PlaySessionId") val playSessionId: String? = null,
-    @SerialName("ErrorCode") val errorCode: String? = null,
-    @SerialName("MediaSources") val mediaSources: List<MediaSourceResponse> = emptyList(),
-    @SerialName("PlaybackPipelineHandle") val pipelineHandle: String? = null,
-    @SerialName("PlaybackPipelineDecision") val pipelineDecision: String? = null,
-    @SerialName("PlaybackPipelineAudioStreamIndex") val pipelineAudioStreamIndex: Int? = null,
-    @SerialName("PlaybackPipelineSubtitleStreamIndex") val pipelineSubtitleStreamIndex: Int? = null,
-    @SerialName("PlaybackPipelineSourceCount") val pipelineSourceCount: Int? = null,
-    @SerialName("PlaybackPipelineVideoDelivery") val videoDelivery: String? = null,
-    @SerialName("PlaybackPipelineAudioDelivery") val audioDelivery: String? = null,
-    @SerialName("PlaybackPipelineSourceWidth") val sourceWidth: Int? = null,
-    @SerialName("PlaybackPipelineSourceHeight") val sourceHeight: Int? = null,
-)
-
-@Serializable
-private data class MediaSourceResponse(
-    @SerialName("Id") val id: String,
-    @SerialName("Name") val name: String? = null,
-    @SerialName("SupportsDirectPlay") val supportsDirectPlay: Boolean = false,
-    @SerialName("SupportsDirectStream") val supportsDirectStream: Boolean = false,
-    @SerialName("SupportsTranscoding") val supportsTranscoding: Boolean = false,
-    @SerialName("TranscodingUrl") val transcodingUrl: String? = null,
-    @SerialName("TranscodingSubProtocol") val transcodingSubProtocol: String? = null,
-    @SerialName("MediaStreams") val mediaStreams: List<MediaStreamResponse> = emptyList(),
-) {
-    fun toMediaSource(): MediaSourceDto =
-        MediaSourceDto(
-            id = id,
-            name = name,
-            supportsDirectPlay = supportsDirectPlay,
-            supportsDirectStream = supportsDirectStream,
-            supportsTranscoding = supportsTranscoding,
-            transcodingUrl = transcodingUrl,
-            transcodingSubProtocol = transcodingSubProtocol,
-            mediaStreams =
-                mediaStreams.map { stream ->
-                    MediaStreamDto(
-                        index = stream.index,
-                        type = stream.type,
-                        language = stream.language,
-                        displayTitle = stream.displayTitle,
-                        title = stream.title,
-                        channels = stream.channels,
-                        isForced = stream.isForced,
-                        isHearingImpaired = stream.isHearingImpaired,
-                        isExternal = stream.isExternal,
-                    )
-                },
-        )
-}
-
-@Serializable
-private data class MediaStreamResponse(
-    @SerialName("Index") val index: Int = -1,
-    @SerialName("Type") val type: String = "",
-    @SerialName("Language") val language: String? = null,
-    @SerialName("DisplayTitle") val displayTitle: String? = null,
-    @SerialName("Title") val title: String? = null,
-    @SerialName("Channels") val channels: Int? = null,
-    @SerialName("IsForced") val isForced: Boolean = false,
-    @SerialName("IsHearingImpaired") val isHearingImpaired: Boolean = false,
-    @SerialName("IsExternal") val isExternal: Boolean? = null,
-)
-
-@Serializable
-private data class PipelineProgressResponse(
-    @SerialName("Events") val events: List<PipelineProgressEventResponse> = emptyList(),
-)
-
-@Serializable
-private data class PipelineProgressEventResponse(
-    @SerialName("Sequence") val sequence: Long = 0,
-    @SerialName("StageId") val stageId: String? = null,
-    @SerialName("Label") val label: String? = null,
-    @SerialName("Order") val order: Int? = null,
-    @SerialName("Status") val status: String? = null,
-    @SerialName("SourceAttempt") val sourceAttempt: Int? = null,
-    @SerialName("SourceCount") val sourceCount: Int? = null,
-    @SerialName("Reason") val reason: String? = null,
-)
-
-@Serializable
-private data class MediaSegmentsResponse(
-    @SerialName("Items") val items: List<MediaSegmentResponse> = emptyList(),
-)
-
-@Serializable
-private data class MediaSegmentResponse(
-    @SerialName("Id") val id: String? = null,
-    @SerialName("Type") val type: String? = null,
-    @SerialName("StartTicks") val startTicks: Long? = null,
-    @SerialName("EndTicks") val endTicks: Long? = null,
-)
-
-@Serializable
-private data class PlayableItemsResponse(
-    @SerialName("Items") val items: List<PlayableItemDto> = emptyList(),
-)
-
-@Serializable
-private data class PlayableItemDto(
-    @SerialName("Id") val id: String,
-    @SerialName("Name") val name: String = "",
-    @SerialName("Type") val type: String = "",
-    @SerialName("SeriesId") val seriesId: String? = null,
-    @SerialName("SeriesName") val seriesName: String? = null,
-    @SerialName("IndexNumber") val indexNumber: Int? = null,
-    @SerialName("ParentIndexNumber") val parentIndexNumber: Int? = null,
-    @SerialName("IsMissing") val isMissing: Boolean = false,
-    @SerialName("Overview") val overview: String? = null,
-    @SerialName("RunTimeTicks") val runTimeTicks: Long? = null,
-    @SerialName("ImageTags") val imageTags: Map<String, String> = emptyMap(),
-    @SerialName("UserData") val userData: PlayableUserDataDto? = null,
-    @SerialName("BackdropImageTags") val backdropImageTags: List<String> = emptyList(),
-    @SerialName("ParentBackdropItemId") val parentBackdropItemId: String? = null,
-    @SerialName("ParentBackdropImageTags") val parentBackdropImageTags: List<String> = emptyList(),
-) {
-    fun toPlayableItem(baseUrl: String): PlayableItem =
-        PlayableItem(
-            id = id,
-            name = name,
-            type = type,
-            seriesId = seriesId,
-            seriesName = seriesName,
-            indexNumber = indexNumber,
-            parentIndexNumber = parentIndexNumber,
-            isMissing = isMissing,
-            resumePositionTicks = userData?.playbackPositionTicks ?: 0,
-            backdropUrl = backdropUrl(baseUrl),
-            overview = overview,
-            runTimeTicks = runTimeTicks,
-            primaryImageUrl = primaryImageUrl(baseUrl),
-        )
-
-    private fun primaryImageUrl(baseUrl: String): String? {
-        val tag = imageTags["Primary"] ?: return null
-        val normalizedBaseUrl = baseUrl.trimEnd('/')
-        return "$normalizedBaseUrl/Items/$id/Images/Primary?tag=$tag" +
-            "&maxWidth=$EPISODE_STILL_MAX_WIDTH&quality=$IMAGE_QUALITY"
-    }
-
-    private fun backdropUrl(baseUrl: String): String? {
-        val normalizedBaseUrl = baseUrl.trimEnd('/')
-        val ownBackdrop = backdropImageTags.firstOrNull()
-        val parentTag = parentBackdropImageTags.firstOrNull()
-        val parentId = parentBackdropItemId
-        return when {
-            ownBackdrop != null -> backdropImageUrl(normalizedBaseUrl, id, ownBackdrop)
-            parentTag != null && parentId != null -> backdropImageUrl(normalizedBaseUrl, parentId, parentTag)
-            else -> null
-        }
-    }
-}
-
-@Serializable
-private data class PlayableUserDataDto(
-    @SerialName("PlaybackPositionTicks") val playbackPositionTicks: Long = 0,
-)
-
-private fun backdropImageUrl(
-    baseUrl: String,
-    itemId: String,
-    tag: String,
-): String = "$baseUrl/Items/$itemId/Images/Backdrop/0?tag=$tag&maxWidth=$BACKDROP_MAX_WIDTH&quality=$IMAGE_QUALITY"

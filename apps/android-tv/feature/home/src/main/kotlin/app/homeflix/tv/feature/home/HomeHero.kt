@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,27 +37,24 @@ import coil3.compose.SubcomposeAsyncImage
 import java.time.ZonedDateTime
 
 private const val BACKDROP_CROSSFADE_MILLIS = 320
-private const val OVERVIEW_LINES = 2
+private const val OVERVIEW_LINES = 3
+private const val TITLE_MAX_LINES = 2
+private const val HORIZONTAL_SCRIM_START_ALPHA = 0.8f
 private const val HORIZONTAL_SCRIM_MID = 0.32f
-private const val HORIZONTAL_SCRIM_MID_ALPHA = 0.66f
+private const val HORIZONTAL_SCRIM_MID_ALPHA = 0.4f
 private const val HORIZONTAL_SCRIM_STOP = 0.62f
-private const val VERTICAL_SCRIM_STOP = 0.66f
-private const val VERTICAL_SCRIM_MID_ALPHA = 0.36f
+private const val VERTICAL_SCRIM_STOP = 0.55f
+private const val VERTICAL_SCRIM_END_ALPHA = 0.9f
 private const val OVERVIEW_ALPHA = 0.84f
 private const val METADATA_ALPHA = 0.92f
-private val HERO_HEIGHT = 380.dp
-private val HERO_CONTENT_TOP = 88.dp
-private val HERO_DETAILS_WIDTH = 430.dp
+private const val EYEBROW_LETTER_SPACING = 2.1
+private val HERO_CONTENT_TOP = 64.dp
+private val HERO_DETAILS_WIDTH = 520.dp
 private val RATING_STAR_SIZE = 14.dp
 
 @Composable
 internal fun HomeHero(item: MediaItem?) {
-    Box(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .height(HERO_HEIGHT),
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
         HeroBackdrop(imageUrl = item?.backdropImageUrl)
         if (item != null) {
             HeroDetails(
@@ -122,7 +118,7 @@ private fun HeroScrims() {
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
-                        0f to HomeflixColors.Background,
+                        0f to HomeflixColors.Background.copy(alpha = HORIZONTAL_SCRIM_START_ALPHA),
                         HORIZONTAL_SCRIM_MID to HomeflixColors.Background.copy(alpha = HORIZONTAL_SCRIM_MID_ALPHA),
                         HORIZONTAL_SCRIM_STOP to Color.Transparent,
                     ),
@@ -134,9 +130,8 @@ private fun HeroScrims() {
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        VERTICAL_SCRIM_STOP to HomeflixColors.Background.copy(alpha = VERTICAL_SCRIM_MID_ALPHA),
-                        1f to HomeflixColors.Background,
+                        VERTICAL_SCRIM_STOP to Color.Transparent,
+                        1f to HomeflixColors.Background.copy(alpha = VERTICAL_SCRIM_END_ALPHA),
                     ),
                 ),
     )
@@ -153,12 +148,23 @@ private fun HeroDetails(
                 .width(HERO_DETAILS_WIDTH)
                 .semantics { contentDescription = "Hero ${item.name}" },
     ) {
+        HomeHeroMetadata.typeLabel(item)?.let { label ->
+            Text(
+                text = label,
+                color = HomeflixColors.Muted,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = EYEBROW_LETTER_SPACING.sp,
+            )
+            Spacer(Modifier.height(4.dp))
+        }
         Text(
             text = item.seriesName ?: item.name,
             color = HomeflixColors.OnBackground,
             fontSize = 40.sp,
+            lineHeight = 46.sp,
             fontWeight = FontWeight.Bold,
-            maxLines = 1,
+            maxLines = TITLE_MAX_LINES,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(8.dp))
@@ -168,8 +174,8 @@ private fun HeroDetails(
             Text(
                 text = overview,
                 color = HomeflixColors.OnBackground.copy(alpha = OVERVIEW_ALPHA),
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
                 maxLines = OVERVIEW_LINES,
                 overflow = TextOverflow.Ellipsis,
             )

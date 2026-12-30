@@ -18,3 +18,17 @@ interface JsonApiClient {
         body: String,
     ): String
 }
+
+suspend fun JsonApiClient.lightItem(
+    userId: String,
+    itemId: String,
+): String =
+    get(
+        path = "/Users/$userId/Items/$itemId",
+        query =
+            mapOf(
+                "includeMediaSources" to "false",
+                "includeMediaStreams" to "false",
+                "waitForSeriesTree" to "false",
+            ),
+    )

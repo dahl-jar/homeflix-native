@@ -22,7 +22,6 @@ class HomeApiTest {
                 listOf("Continue watching", "Recently added in Movies", "Recently added in Shows"),
                 content.rails.map(HomeRail::title),
             )
-            assertEquals(HomeRailVariant.Poster, content.rails.first().variant)
             assertEquals(
                 50f,
                 content.rails
@@ -61,6 +60,7 @@ class HomeApiTest {
                 listOf("Continue watching", "Recently added in Movies"),
                 content.rails.map(HomeRail::title),
             )
+            assertEquals(setOf("shows-view"), content.missing)
         }
 
     @Test
@@ -75,6 +75,7 @@ class HomeApiTest {
             val content = api.fetchHome(userId = "user-one")
 
             assertTrue(content.featured.isEmpty())
+            assertEquals(setOf("featured", "continue"), content.missing)
             assertEquals(
                 listOf("Recently added in Movies", "Recently added in Shows"),
                 content.rails.map(HomeRail::title),

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,6 +37,7 @@ import app.homeflix.tv.core.catalog.MediaItem
 import app.homeflix.tv.core.designsystem.HomeflixColors
 import app.homeflix.tv.core.designsystem.TvCardImage
 import app.homeflix.tv.core.designsystem.TvFocusSurface
+import app.homeflix.tv.core.designsystem.railFocusOutset
 
 @Composable
 internal fun DetailSeasonsRow(
@@ -59,7 +61,11 @@ internal fun DetailSeasonsRow(
             }
         }
         Spacer(Modifier.height(TAB_EPISODE_SPACING))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(EPISODE_SPACING)) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = FOCUS_OVERFLOW_GUTTER, vertical = FOCUS_OVERFLOW_GUTTER),
+            horizontalArrangement = Arrangement.spacedBy(EPISODE_SPACING),
+            modifier = Modifier.railFocusOutset(FOCUS_OVERFLOW_GUTTER),
+        ) {
             items(
                 items = episodes,
                 key = MediaItem::id,
@@ -151,7 +157,7 @@ private fun EpisodeCard(
 }
 
 private val TAB_SPACING = 14.dp
-private val TAB_EPISODE_SPACING = 16.dp
+private val TAB_EPISODE_SPACING = 4.dp
 private val TAB_HORIZONTAL_PADDING = 10.dp
 private val TAB_VERTICAL_PADDING = 6.dp
 private val TAB_UNDERLINE_HEIGHT = 2.dp

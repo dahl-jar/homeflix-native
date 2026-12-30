@@ -1,7 +1,13 @@
 package app.homeflix.tv.feature.detail
 
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -9,8 +15,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -22,21 +30,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import app.homeflix.tv.core.catalog.LibrarySummary
 import app.homeflix.tv.core.catalog.MediaItem
 import app.homeflix.tv.core.designsystem.HomeflixColors
+import app.homeflix.tv.core.designsystem.TvFocusStyle
 import app.homeflix.tv.core.designsystem.TvNavProfile
 import app.homeflix.tv.core.designsystem.TvNavigationRail
 import app.homeflix.tv.core.designsystem.libraryNavEntries
 import app.homeflix.tv.core.designsystem.libraryNavRouter
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -52,6 +64,8 @@ fun DetailScreen(
     onProfileSelected: () -> Unit,
     onMediaSelected: (String) -> Unit,
     onPlaySelected: (String) -> Unit,
+    onRestartSelected: (String) -> Unit = {},
+    onSearchSelected: () -> Unit = {},
 ) {
     var state by remember(gateway, itemId) { mutableStateOf<DetailUiState>(DetailUiState.Loading) }
     var similar by remember(gateway, itemId) { mutableStateOf(emptyList<MediaItem>()) }
@@ -100,11 +114,13 @@ fun DetailScreen(
         onSeasonSelected = { index -> seasonIndex = index },
         onMediaSelected = onMediaSelected,
         onPlaySelected = onPlaySelected,
+        onRestartSelected = onRestartSelected,
         profile = profile,
         libraries = libraries,
         onHomeSelected = onHomeSelected,
         onLibrarySelected = onLibrarySelected,
         onProfileSelected = onProfileSelected,
+        onSearchSelected = onSearchSelected,
     )
 }
 
@@ -119,11 +135,13 @@ private fun DetailStateViews(
     onSeasonSelected: (Int) -> Unit,
     onMediaSelected: (String) -> Unit,
     onPlaySelected: (String) -> Unit,
+    onRestartSelected: (String) -> Unit,
     profile: TvNavProfile,
     libraries: List<LibrarySummary>,
     onHomeSelected: () -> Unit,
     onLibrarySelected: (LibrarySummary) -> Unit,
     onProfileSelected: () -> Unit,
+    onSearchSelected: () -> Unit,
 ) {
     val contentFocusRequester = remember { FocusRequester() }
 
@@ -145,10 +163,11 @@ private fun DetailStateViews(
                         episodes = episodes,
                         actions =
                             DetailPageActions(
-                                playFocusRequester = contentFocusRequester,
+                                contentFocusRequester = contentFocusRequester,
                                 onSeasonSelected = onSeasonSelected,
                                 onMediaSelected = onMediaSelected,
                                 onPlaySelected = onPlaySelected,
+                                onRestartSelected = onRestartSelected,
                             ),
                     ),
                 )
@@ -157,7 +176,7 @@ private fun DetailStateViews(
             profile = profile,
             entries = libraryNavEntries(libraries),
             contentFocusRequester = contentFocusRequester,
-            onEntrySelected = libraryNavRouter(libraries, onHomeSelected, onLibrarySelected),
+            onEntrySelected = libraryNavRouter(libraries, onHomeSelected, onLibrarySelected, onSearchSelected),
             onProfileSelected = onProfileSelected,
             modifier = Modifier.align(Alignment.TopStart),
         )
@@ -174,16 +193,17 @@ private class DetailPage(
 )
 
 private class DetailPageActions(
-    val playFocusRequester: FocusRequester,
+    val contentFocusRequester: FocusRequester,
     val onSeasonSelected: (Int) -> Unit,
     val onMediaSelected: (String) -> Unit,
     val onPlaySelected: (String) -> Unit,
+    val onRestartSelected: (String) -> Unit,
 )
 
 @Composable
 private fun DetailContentScaffold(page: DetailPage) {
     LaunchedEffect(page.content) {
-        page.actions.playFocusRequester.requestFocus()
+        page.actions.contentFocusRequester.requestFocus()
     }
 
     Box(
@@ -197,11 +217,40 @@ private fun DetailContentScaffold(page: DetailPage) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DetailSections(page: DetailPage) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
+    val edgeMargin = with(LocalDensity.current) { FOCUS_EDGE_MARGIN.toPx() }
+    val spec = remember(edgeMargin) { VisibleOnlyBringIntoViewSpec(edgeMargin) }
+
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
+        DetailSectionsList(page = page, listState = listState, scope = scope)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+private class VisibleOnlyBringIntoViewSpec(
+    private val edgeMargin: Float,
+) : BringIntoViewSpec {
+    override val scrollAnimationSpec: AnimationSpec<Float> =
+        tween(TvFocusStyle.FOCUS_MOTION_MILLIS, easing = FastOutSlowInEasing)
+
+    override fun calculateScrollDistance(
+        offset: Float,
+        size: Float,
+        containerSize: Float,
+    ): Float = DetailScrollPolicy.scrollDistance(offset, size, containerSize, edgeMargin)
+}
+
+@Composable
+private fun DetailSectionsList(
+    page: DetailPage,
+    listState: LazyListState,
+    scope: CoroutineScope,
+) {
     LazyColumn(
         state = listState,
         contentPadding =
@@ -213,14 +262,16 @@ private fun DetailSections(page: DetailPage) {
         modifier =
             Modifier
                 .fillMaxSize()
+                .focusRequester(page.actions.contentFocusRequester)
+                .focusRestorer()
                 .focusGroup(),
     ) {
         item(key = "summary") {
             Spacer(Modifier.height(SUMMARY_TOP_SPACING))
             DetailSummary(
                 content = page.content,
-                playFocusRequester = page.actions.playFocusRequester,
                 onPlaySelected = page.actions.onPlaySelected,
+                onRestartSelected = page.actions.onRestartSelected,
                 onPlayFocused = {
                     scope.launch { listState.animateScrollToItem(0) }
                 },
@@ -260,7 +311,7 @@ private fun DetailSections(page: DetailPage) {
 @Composable
 private fun DetailBackdrop(backdropUrl: String?) {
     if (backdropUrl != null) {
-        SubcomposeAsyncImage(
+        AsyncImage(
             model = backdropUrl,
             contentDescription = null,
             contentScale = ContentScale.Crop,
@@ -272,11 +323,20 @@ private fun DetailBackdrop(backdropUrl: String?) {
             Modifier
                 .fillMaxSize()
                 .background(
+                    Brush.horizontalGradient(
+                        0f to HomeflixColors.Background.copy(alpha = LEFT_SCRIM_ALPHA),
+                        LEFT_SCRIM_STOP to Color.Transparent,
+                    ),
+                ),
+    )
+    Box(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .background(
                     Brush.verticalGradient(
-                        0f to HomeflixColors.Background.copy(alpha = TOP_SCRIM_ALPHA),
-                        TOP_SCRIM_STOP to Color.Transparent,
-                        BOTTOM_SCRIM_STOP to HomeflixColors.Background.copy(alpha = BOTTOM_SCRIM_ALPHA),
-                        1f to HomeflixColors.Background,
+                        BOTTOM_SCRIM_START to Color.Transparent,
+                        1f to HomeflixColors.Background.copy(alpha = BOTTOM_SCRIM_ALPHA),
                     ),
                 ),
     )
@@ -324,13 +384,14 @@ private suspend fun <T> optionalList(block: suspend () -> List<T>): List<T> =
     }
 
 private const val SERIES_TYPE = "Series"
-private const val TOP_SCRIM_ALPHA = 0.45f
-private const val TOP_SCRIM_STOP = 0.28f
-private const val BOTTOM_SCRIM_STOP = 0.5f
-private const val BOTTOM_SCRIM_ALPHA = 0.92f
+private const val LEFT_SCRIM_ALPHA = 0.92f
+private const val LEFT_SCRIM_STOP = 0.6f
+private const val BOTTOM_SCRIM_START = 0.6f
+private const val BOTTOM_SCRIM_ALPHA = 0.85f
 private val CONTENT_START_PADDING = 72.dp
 private val CONTENT_END_PADDING = 48.dp
 private val CONTENT_BOTTOM_PADDING = 44.dp
+private val FOCUS_EDGE_MARGIN = 64.dp
 private val SUMMARY_TOP_SPACING = 180.dp
 private val SECTION_SPACING = 28.dp
 private val ERROR_TEXT_SPACING = 40.dp

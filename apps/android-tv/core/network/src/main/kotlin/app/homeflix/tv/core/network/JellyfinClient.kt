@@ -2,7 +2,7 @@ package app.homeflix.tv.core.network
 
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -28,6 +28,7 @@ class JellyfinClient(
 ) : JsonApiClient {
     private val normalizedBaseUrl = baseUrl.trimEnd('/')
     private val authorization = JellyfinIdentity.authorizationHeader(deviceId, version, token)
+    val mediaRequestHeaders: Map<String, String> = mapOf("Authorization" to authorization)
 
     override suspend fun get(path: String): String = get(path, emptyMap())
 
@@ -61,18 +62,28 @@ class JellyfinClient(
         request: Request,
         path: String,
     ): String =
-        withContext(ioDispatcher) {
+        suspendCancellableCoroutine { continuation ->
             val authenticatedRequest =
                 request
                     .newBuilder()
                     .header("Authorization", authorization)
                     .build()
-            callFactory.newCall(authenticatedRequest).execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw ApiException(response.code, path)
-                }
-                response.body.string()
+            val call = callFactory.newCall(authenticatedRequest)
+            continuation.invokeOnCancellation { call.cancel() }
+            ioDispatcher.dispatch(continuation.context) {
+                continuation.resumeWith(runCatching { read(call, path) })
             }
+        }
+
+    private fun read(
+        call: Call,
+        path: String,
+    ): String =
+        call.execute().use { response ->
+            if (!response.isSuccessful) {
+                throw ApiException(response.code, path)
+            }
+            response.body.string()
         }
 }
 

@@ -46,6 +46,7 @@ test('should run the build workflow only for iOS and shared metadata changes', a
 test('should run the Android TV workflow only for Android TV changes', async () => {
     const workflow = await readFile(ANDROID_TV_WORKFLOW_URL, 'utf8');
 
+    assert.match(workflow, /run: \.\/gradlew testDebugUnitTest :verification:pitest-exclusions:test/);
     assert.match(workflow, /push:\n    branches: \[main\]\n    paths:\n      - "apps\/android-tv\/\*\*"/);
     assert.doesNotMatch(workflow, /apps\/ios/);
 });
@@ -54,6 +55,7 @@ test('should publish a verified signed Android TV release', async () => {
     const workflow = await readFile(ANDROID_TV_WORKFLOW_URL, 'utf8');
     const releaseJob = job(workflow, 'release');
 
+    assert.match(releaseJob, /if: github\.ref == 'refs\/heads\/main'/);
     assert.match(releaseJob, /permissions:\n      contents: write/);
     assert.match(releaseJob, /ANDROID_TV_KEYSTORE_BASE64/);
     assert.match(releaseJob, /ANDROID_TV_KEYSTORE_PASSWORD/);

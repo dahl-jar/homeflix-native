@@ -18,11 +18,28 @@ fun HomeScreen(
     onProfileSelected: () -> Unit,
     libraries: List<LibrarySummary> = emptyList(),
     onLibrarySelected: (LibrarySummary) -> Unit = {},
+    onSearchSelected: () -> Unit = {},
+    cachedContent: HomeContent? = null,
+    onContentLoaded: (HomeContent?) -> Unit = {},
+    focus: HomeFocus = remember(viewer.id) { HomeFocus() },
 ) {
-    var state by remember(gateway, viewer.id) { mutableStateOf<HomeUiState>(HomeUiState.Loading) }
+    var state by remember(gateway, viewer.id) {
+        mutableStateOf<HomeUiState>(
+            if (cachedContent != null) HomeUiState.Content(cachedContent) else HomeUiState.Loading,
+        )
+    }
 
     LaunchedEffect(gateway, viewer.id) {
-        state = loadHome(gateway, viewer.id)
+        val loaded = loadHome(gateway, viewer.id, previous = (state as? HomeUiState.Content)?.value)
+        if (loaded is HomeUiState.Content) {
+            onContentLoaded(loaded.value)
+            state = loaded
+        } else if (loaded == HomeUiState.Empty) {
+            onContentLoaded(null)
+            state = loaded
+        } else if (state !is HomeUiState.Content) {
+            state = loaded
+        }
     }
 
     when (val current = state) {
@@ -34,11 +51,13 @@ fun HomeScreen(
         is HomeUiState.Content ->
             HomeCatalog(
                 content = current.value,
+                focus = focus,
                 viewer = viewer,
                 onMediaSelected = onMediaSelected,
                 onProfileSelected = onProfileSelected,
                 libraries = libraries,
                 onLibrarySelected = onLibrarySelected,
+                onSearchSelected = onSearchSelected,
             )
     }
 }
@@ -46,9 +65,10 @@ fun HomeScreen(
 private suspend fun loadHome(
     gateway: HomeGateway,
     userId: String,
+    previous: HomeContent?,
 ): HomeUiState =
     try {
-        val content = gateway.fetchHome(userId)
+        val content = HomePolicy.keepMissing(gateway.fetchHome(userId), previous)
         if (content.featured.isEmpty() && content.rails.isEmpty()) {
             HomeUiState.Empty
         } else {
