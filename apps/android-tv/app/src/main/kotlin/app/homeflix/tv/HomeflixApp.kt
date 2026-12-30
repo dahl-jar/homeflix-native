@@ -18,7 +18,7 @@ import app.homeflix.tv.feature.auth.ServerSetupScreen
 import app.homeflix.tv.feature.detail.DetailGateway
 import app.homeflix.tv.feature.home.HomeGateway
 import app.homeflix.tv.feature.library.LibraryGateway
-import app.homeflix.tv.feature.search.SearchGateway
+import app.homeflix.tv.feature.search.requests.SearchGateway
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

@@ -7,6 +7,7 @@ import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.source.MediaSource.MediaPeriodId
 import androidx.media3.exoplayer.source.SinglePeriodTimeline
+import app.homeflix.tv.feature.player.session.timeline
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
