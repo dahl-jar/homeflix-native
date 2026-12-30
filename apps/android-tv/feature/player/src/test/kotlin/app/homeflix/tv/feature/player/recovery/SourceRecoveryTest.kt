@@ -1,5 +1,6 @@
 package app.homeflix.tv.feature.player.recovery
 
+import app.homeflix.tv.feature.player.PlayMethod
 import app.homeflix.tv.feature.player.controls.PlaybackStatus
 import app.homeflix.tv.feature.player.session.RuntimeFixture
 import app.homeflix.tv.feature.player.session.fixtureStream
@@ -272,6 +273,45 @@ class SourceRecoveryTest {
             assertEquals(setOf("source-1"), fixture.negotiations.last().excludedSourceIds)
         }
 
+    @Test
+    fun `should keep a stalled source for later when the server fails`() =
+        runTest {
+            val fixture = RuntimeFixture(this)
+            fixture.runtime.start()
+            fixture.negotiationFailure = IllegalStateException("server failed")
+
+            fixture.stall()
+            runCurrent()
+
+            assertEquals(2, fixture.negotiations.size)
+            assertEquals(PlaybackStatus.FAILED, fixture.runtime.snapshot.value.status)
+        }
+
+    @Test
+    fun `should retry a stuck source after an audio switch got stuck`() =
+        runTest {
+            val fixture = RuntimeFixture(this, PlayMethod.TRANSCODE)
+            fixture.startPlayingAt(30.0, 100.0, 40.0)
+            fixture.returnedSource = "source-1"
+            val stuck =
+                PlayerErrorDetails(reason = "ERROR_CODE_TIMEOUT", telemetry = mapOf("errorType" to "playback"))
+            fixture.runtime.selectAudioTrack(
+                fixture.runtime.snapshot.value.tracks.audioTracks
+                    .last(),
+            )
+            repeat(2) {
+                fixture.bindings
+                    .last()
+                    .callbacks
+                    .onError(stuck)
+                runCurrent()
+            }
+
+            assertEquals("source-1", fixture.negotiations.last().preferredMediaSourceId)
+            assertEquals(emptySet<String>(), fixture.negotiations.last().excludedSourceIds)
+            assertEquals(4, fixture.bindings.size)
+        }
+
     private fun RuntimeFixture.stall() {
         val callbacks = bindings.last().callbacks
         callbacks.onPlaybackStateChange(PlaybackEngineState.BUFFERING, playWhenReady = true)
@@ -283,4 +323,41 @@ class SourceRecoveryTest {
             playbackAdvanced = false,
         )
     }
+
+    @Test
+    fun `should reopen a stream for a rewind made during recovery`() =
+        runTest {
+            val fixture = RuntimeFixture(this, PlayMethod.DIRECT_STREAM)
+            fixture.progressive = true
+            val binding = fixture.startPlayingAt(30.0, 100.0, 40.0)
+            fixture.beforeNegotiation = {
+                fixture.beforeNegotiation = {}
+                fixture.runtime.seekTo(5.0)
+            }
+
+            binding.callbacks.onError(PlayerErrorDetails(reason = "decoder_failed"))
+            runCurrent()
+
+            assertEquals(50_000_000L, fixture.negotiations.last().startTimeTicks)
+            assertEquals(5.0, fixture.bindings.last().loadedStartSeconds)
+        }
+
+    @Test
+    fun `should hide the loading steps when a paused source is ready`() =
+        runTest {
+            val fixture = RuntimeFixture(this)
+            val binding = fixture.startPlayingAt(30.0, 100.0, 40.0)
+            fixture.runtime.pause()
+            binding.callbacks.onError(PlayerErrorDetails(reason = "decoder_failed"))
+            runCurrent()
+
+            fixture.bindings
+                .last()
+                .callbacks
+                .onReady(100.0)
+
+            val current = fixture.runtime.snapshot.value
+            assertFalse(current.pipeline.visible)
+            assertEquals(PlaybackStatus.PAUSED, current.status)
+        }
 }

@@ -5,6 +5,7 @@ import app.homeflix.tv.feature.player.recovery.negotiateNext
 import app.homeflix.tv.feature.player.session.PlaybackNotice
 import app.homeflix.tv.feature.player.session.PlaybackRuntime
 import app.homeflix.tv.feature.player.session.loadAccepted
+import app.homeflix.tv.feature.player.session.negotiateAtSeek
 import kotlinx.coroutines.CancellationException
 
 internal fun PlaybackRuntime.restoreAudio() {
@@ -23,8 +24,9 @@ internal suspend fun PlaybackRuntime.restoreTracks(
     resumeTicks: Long,
 ): Boolean =
     try {
-        val restored = negotiateNext(resumeTicks, previous, preferredSourceId = previous.mediaSourceId)
-        loadAccepted(restored, paused = !state.value.playWhenReady)
+        val restored =
+            negotiateAtSeek(resumeTicks) { negotiateNext(it, previous, preferredSourceId = previous.mediaSourceId) }
+        loadAccepted(restored, requestedSeek, paused = !state.value.playWhenReady)
         update { it.copy(notice = PlaybackNotice.AUDIO_SWITCH_FAILED) }
         true
     } catch (failure: CancellationException) {

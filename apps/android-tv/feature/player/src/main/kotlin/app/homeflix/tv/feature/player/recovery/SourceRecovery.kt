@@ -14,6 +14,7 @@ import app.homeflix.tv.feature.player.session.advancePipeline
 import app.homeflix.tv.feature.player.session.loadAccepted
 import app.homeflix.tv.feature.player.session.logSource
 import app.homeflix.tv.feature.player.session.logTerminalFailure
+import app.homeflix.tv.feature.player.session.negotiateAtSeek
 import app.homeflix.tv.feature.player.session.sessionSnapshot
 import app.homeflix.tv.feature.player.tracks.restoreTracks
 import kotlinx.coroutines.CancellationException
@@ -58,10 +59,13 @@ internal suspend fun PlaybackRuntime.negotiateAvailableSource(
         } catch (failure: CancellationException) {
             throw failure
         } catch (expected: Exception) {
-            if (!skipRejected(expected)) preferred = attempts.nextStalled() ?: throw expected
+            if (!skipRejected(expected)) preferred = stalledAfter(expected) ?: throw expected
         }
     }
 }
+
+private fun PlaybackRuntime.stalledAfter(failure: Exception): String? =
+    if (failure is NoCompatibleSourceException) attempts.nextStalled() else null
 
 private fun PlaybackRuntime.skipRejected(failure: Exception): Boolean {
     val rejection = failure as? RejectedPlaybackSourceException
@@ -85,6 +89,7 @@ internal suspend fun PlaybackRuntime.recover(error: PlayerErrorDetails) {
     pendingRecoveryError = error
     if (recovering) return
     recovering = true
+    requestedSeek = positionTracker?.pendingTarget
     try {
         var canContinue = true
         while (!closed && pendingRecoveryError != null && canContinue) {
@@ -93,6 +98,7 @@ internal suspend fun PlaybackRuntime.recover(error: PlayerErrorDetails) {
             canContinue = recoverNextSource(currentError)
         }
     } finally {
+        requestedSeek = null
         recovering = false
         val pending = pendingRecoveryError
         if (!closed && pending != null) fireAndForget { recover(pending) }
@@ -102,9 +108,9 @@ internal suspend fun PlaybackRuntime.recover(error: PlayerErrorDetails) {
 private suspend fun PlaybackRuntime.recoverNextSource(error: PlayerErrorDetails): Boolean {
     val (current, failedBinding) = activePlayback() ?: return false
     val sourceId = current.released.mediaSourceId
-    val retrySameSource = attempts.retryStuck(sourceId, error)
     val previous = fallbackTracks
     fallbackTracks = null
+    val retrySameSource = previous == null && attempts.retryStuck(sourceId, error)
     val action =
         when {
             previous != null -> RESTORE_TRACKS_ACTION
@@ -122,7 +128,8 @@ private suspend fun PlaybackRuntime.recoverNextSource(error: PlayerErrorDetails)
     callbacks = null
     binding = null
     failedBinding.dispose()
-    reporter?.stop(finalPosition)
+    val stopping = reporter
+    stops.send { stopping?.stop(finalPosition) }.join()
     val restored = previous?.takeUnless { closed }?.let { restoreTracks(it, finalPosition.positionTicks) } ?: false
     if (!restored && !retrySameSource) attempts.reject(sourceId, error)
     return restored ||
@@ -136,7 +143,7 @@ private suspend fun PlaybackRuntime.replaceSource(
     advancePipeline(PipelineEvent.Retry)
     val next =
         try {
-            negotiateAvailableSource(resumeTicks, preferredSourceId = preferred)
+            negotiateAtSeek(resumeTicks) { negotiateAvailableSource(it, preferredSourceId = preferred) }
         } catch (failure: CancellationException) {
             throw failure
         } catch (expected: Exception) {
@@ -150,7 +157,7 @@ private suspend fun PlaybackRuntime.replaceSource(
 
 private suspend fun PlaybackRuntime.loadRecoveredSource(next: AcceptedPlayback): Boolean =
     try {
-        loadAccepted(next, paused = !state.value.playWhenReady)
+        loadAccepted(next, requestedSeek, paused = !state.value.playWhenReady)
         true
     } catch (failure: CancellationException) {
         throw failure

@@ -2,14 +2,13 @@ package app.homeflix.tv.feature.player.session
 
 import app.homeflix.tv.feature.player.SessionContext
 import app.homeflix.tv.feature.player.SessionSnapshot
-import app.homeflix.tv.feature.player.TrackOverride
 import app.homeflix.tv.feature.player.controls.PlaybackStatus
 import app.homeflix.tv.feature.player.recovery.PlaybackEngineState
 import app.homeflix.tv.feature.player.recovery.PlaybackHealthMonitor
 import app.homeflix.tv.feature.player.recovery.PlaybackPositionTracker
-import app.homeflix.tv.feature.player.tracks.overrideTracks
 import app.homeflix.tv.feature.player.tracks.selectedAudioIndex
 import app.homeflix.tv.feature.player.tracks.selectedSubtitleIndex
+import kotlinx.coroutines.joinAll
 
 internal const val SESSION_TICKS_PER_SECOND = 10_000_000L
 internal const val PLAYBACK_UNAVAILABLE_MESSAGE = "Playback could not be prepared"
@@ -145,24 +144,10 @@ internal fun PlaybackRuntime.startPlaybackOnce() {
     update { it.copy(status = PlaybackStatus.PLAYING) }
     advancePipeline(PipelineEvent.Playing)
     reporter?.let { activeReporter ->
-        val current = sessionSnapshot(activeBinding)
         telemetry.log("playback_started", mapOf("videoCurrentTime" to state.value.positionSeconds))
-        val stopping = previousStop
         fireAndForget {
-            stopping?.join()
-            activeReporter.start(current)
+            stops.pending().joinAll()
+            if (!closed && binding === activeBinding) activeReporter.start(sessionSnapshot(activeBinding))
         }
-    }
-}
-
-internal fun PlaybackRuntime.seekPosition(seconds: Double) {
-    val current = accepted ?: return
-    requestedSeek = seconds
-    if (current.videoSource.timeline(current.startSeconds).requiresNewStream(seconds)) {
-        val tracks = TrackOverride(current.released.mediaSourceId, selectedAudioIndex, selectedSubtitleIndex)
-        if (!recovering) fireAndForget { overrideTracks(tracks, seekSeconds = requestedSeek) }
-    } else {
-        positionTracker?.armUserSeek(seconds)
-        binding?.seekTo(seconds)
     }
 }

@@ -1,6 +1,7 @@
 package app.homeflix.tv.feature.player.session
 
 import app.homeflix.tv.feature.player.PlayMethod
+import app.homeflix.tv.feature.player.SessionSnapshot
 import app.homeflix.tv.feature.player.controls.PlaybackStatus
 import app.homeflix.tv.feature.player.recovery.PlayerErrorDetails
 import kotlinx.coroutines.delay
@@ -295,5 +296,120 @@ class PlaybackActionsTest {
             val report = fixture.sessionGateway.progress.last()
             assertEquals(2, report.audioStreamIndex)
             assertEquals(3, report.subtitleStreamIndex)
+        }
+
+    @Test
+    fun `should send every old stop before the next start`() =
+        runTest {
+            val fixture = RuntimeFixture(this, PlayMethod.TRANSCODE)
+            fixture.startPlayingAt(30.0, 100.0, 40.0)
+            testScheduler.runCurrent()
+            val tracks = fixture.runtime.snapshot.value.tracks.audioTracks
+            var wait = 200L
+            fixture.sessionGateway.beforeStop = { delay(wait.also { wait = 0 }) }
+
+            fixture.runtime.selectAudioTrack(tracks.last())
+            fixture.bindings.last().positionSeconds = 50.0
+            fixture.bindings
+                .last()
+                .callbacks
+                .onSeek(50.0)
+            fixture.runtime.selectSubtitleTrack(
+                fixture.runtime.snapshot.value.tracks.subtitleTracks
+                    .single(),
+            )
+            fixture.bindings
+                .last()
+                .callbacks
+                .onPlayingChange(true)
+            testScheduler.advanceUntilIdle()
+
+            assertEquals(listOf("start", "stop", "stop", "start"), fixture.sessionGateway.calls)
+            assertEquals(
+                listOf(300_000_000L, 500_000_000L),
+                fixture.sessionGateway.stopped.map(SessionSnapshot::positionTicks),
+            )
+        }
+
+    @Test
+    fun `should start paused after a pause during the old stop`() =
+        runTest {
+            val fixture = RuntimeFixture(this, PlayMethod.TRANSCODE)
+            fixture.startPlayingAt(30.0, 100.0, 40.0)
+            testScheduler.runCurrent()
+            fixture.sessionGateway.beforeStop = { delay(100) }
+            val tracks = fixture.runtime.snapshot.value.tracks.audioTracks
+
+            fixture.runtime.selectAudioTrack(tracks.last())
+            fixture.bindings
+                .last()
+                .callbacks
+                .onPlayingChange(true)
+            fixture.runtime.pause()
+            testScheduler.advanceUntilIdle()
+
+            assertTrue(
+                fixture.sessionGateway.started
+                    .last()
+                    .isPaused,
+            )
+        }
+
+    @Test
+    fun `should keep a seek made while the previous audio returns`() =
+        runTest {
+            val fixture = RuntimeFixture(this, PlayMethod.TRANSCODE)
+            fixture.startPlayingAt(30.0, 100.0, 40.0)
+            fixture.returnedSource = "source-1"
+            val tracks = fixture.runtime.snapshot.value.tracks.audioTracks
+            fixture.runtime.selectAudioTrack(tracks.last())
+            fixture.beforeNegotiation = { fixture.runtime.seekTo(60.0) }
+
+            fixture.bindings
+                .last()
+                .callbacks
+                .onError(PlayerErrorDetails(reason = "decoder_failed"))
+            testScheduler.advanceUntilIdle()
+
+            assertEquals(3, fixture.bindings.size)
+            assertEquals(60.0, fixture.bindings.last().positionSeconds)
+        }
+
+    @Test
+    fun `should keep a pause that the player does not confirm`() =
+        runTest {
+            val fixture = RuntimeFixture(this)
+            fixture.runtime.start()
+            val binding = fixture.bindings.single()
+            binding.silent = true
+            fixture.runtime.pause()
+
+            binding.callbacks.onError(PlayerErrorDetails(reason = "decoder_failed"))
+            testScheduler.advanceUntilIdle()
+
+            assertTrue(fixture.bindings.last().isPaused)
+        }
+
+    @Test
+    fun `should stay closed when the previous audio cannot return`() =
+        runTest {
+            val fixture = RuntimeFixture(this, PlayMethod.TRANSCODE)
+            fixture.startPlayingAt(30.0, 100.0, 40.0)
+            fixture.nextBindingFailure = IllegalStateException("private failure")
+            fixture.beforeNegotiation = {
+                fixture.beforeNegotiation = {
+                    fixture.runtime.stop()
+                    fixture.failNextNegotiation = true
+                }
+            }
+
+            fixture.runtime.selectAudioTrack(
+                fixture.runtime.snapshot.value.tracks.audioTracks
+                    .last(),
+            )
+            testScheduler.advanceUntilIdle()
+
+            assertEquals(PlaybackStatus.ENDED, fixture.runtime.snapshot.value.status)
+            assertEquals(1, fixture.sessionGateway.stopped.size)
         }
 }

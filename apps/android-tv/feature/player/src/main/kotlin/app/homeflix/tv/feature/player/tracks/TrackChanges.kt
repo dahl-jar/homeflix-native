@@ -21,7 +21,6 @@ import app.homeflix.tv.feature.player.session.seekPosition
 import app.homeflix.tv.feature.player.session.sessionSnapshot
 import app.homeflix.tv.feature.player.session.timeline
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 private const val NO_SUBTITLE_STREAM_INDEX = -1
 
@@ -173,7 +172,7 @@ private suspend fun PlaybackRuntime.commitTrackOverride(
 ) {
     val last = sessionSnapshot(activeBinding)
     val stopping = reporter
-    previousStop = scope.launch { stopping?.stop(last) }
+    stops.send { stopping?.stop(last) }
     callbacks = null
     activeBinding.dispose()
     pendingRecoveryError = null
@@ -185,9 +184,8 @@ private suspend fun PlaybackRuntime.commitTrackOverride(
         throw failure
     } catch (expected: Exception) {
         val resumeTicks = (resumeSeconds * SESSION_TICKS_PER_SECOND).toLong()
-        if (previous == null || !restoreTracks(previous, resumeTicks)) {
-            handleTrackOverrideFailure(expected, manualSubtitleChange = false)
-        }
+        val restored = previous != null && restoreTracks(previous, resumeTicks)
+        if (!restored && !closed) handleTrackOverrideFailure(expected, manualSubtitleChange = false)
     }
 }
 

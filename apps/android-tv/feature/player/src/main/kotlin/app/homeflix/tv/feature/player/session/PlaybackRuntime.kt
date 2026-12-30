@@ -26,6 +26,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -62,7 +63,7 @@ class PlaybackRuntime(
     internal val attempts = SourceAttempts()
     internal val triedAudio = mutableSetOf<Int>()
     internal var fallbackTracks: TrackOverride? = null
-    internal var previousStop: Job? = null
+    internal val stops = SessionStops(scope)
 
     suspend fun start() {
         if (closed) return
@@ -81,11 +82,13 @@ class PlaybackRuntime(
     }
 
     fun play() {
-        binding?.play() ?: update { it.copy(playWhenReady = true) }
+        binding?.play()
+        update { it.copy(playWhenReady = true) }
     }
 
     fun pause() {
-        binding?.pause() ?: update { it.copy(playWhenReady = false) }
+        binding?.pause()
+        update { it.copy(playWhenReady = false) }
     }
 
     fun togglePlayback() {
@@ -103,7 +106,7 @@ class PlaybackRuntime(
         closed = true
         withContext(NonCancellable) {
             try {
-                previousStop?.cancel()
+                if (binding == null) stops.pending().joinAll() else stops.cancel()
                 reportStopped(failed = status == PlaybackStatus.FAILED)
                 telemetry.log(
                     "pipeline_stopped",
@@ -143,6 +146,7 @@ class PlaybackRuntime(
         override fun onReady(durationSeconds: Double) {
             if (callbacks !== this || closed) return
             update { it.copy(status = statusAfterReady(), durationSeconds = durationSeconds) }
+            if (!state.value.playWhenReady) advancePipeline(PipelineEvent.Playing)
             telemetry.log("source_ready", mapOf("videoDuration" to durationSeconds))
         }
 
@@ -325,6 +329,11 @@ class PlaybackRuntime(
             }
         }
 
-        private fun statusAfterReady(): PlaybackStatus = if (started) state.value.status else PlaybackStatus.READY
+        private fun statusAfterReady(): PlaybackStatus =
+            when {
+                started -> state.value.status
+                state.value.playWhenReady -> PlaybackStatus.READY
+                else -> PlaybackStatus.PAUSED
+            }
     }
 }
