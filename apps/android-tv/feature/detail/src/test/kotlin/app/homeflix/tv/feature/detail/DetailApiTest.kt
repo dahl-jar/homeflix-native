@@ -9,10 +9,15 @@ class DetailApiTest {
     @Test
     fun `should parse detail with actor cast`() =
         runBlocking {
-            val api = DetailApi(baseUrl = "http://server/", client = DetailRecordingClient())
+            val client = DetailRecordingClient()
+            val api = DetailApi(baseUrl = "http://server/", client = client)
 
             val detail = api.fetchDetail(userId = "user-one", itemId = "item-one")
 
+            val query = client.requests.single().query
+            assertEquals("false", query["includeMediaSources"])
+            assertEquals("false", query["includeMediaStreams"])
+            assertEquals("false", query["waitForSeriesTree"])
             assertEquals("Item One", detail.item.name)
             assertEquals(2021, detail.item.year)
             assertEquals(listOf("Darrow"), detail.cast.map(CastMember::name))

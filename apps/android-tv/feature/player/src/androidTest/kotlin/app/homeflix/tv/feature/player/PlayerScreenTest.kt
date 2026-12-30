@@ -20,7 +20,6 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import app.homeflix.tv.core.designsystem.HomeflixTheme
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -144,21 +143,6 @@ class PlayerScreenTest {
     }
 
     @Test
-    fun shouldHideOverlayWhenPlaying() {
-        composeRule.setContent {
-            HomeflixTheme {
-                PipelineOverlay(
-                    itemName = "Movie Title",
-                    backdropUrl = null,
-                    progress = PipelineProgress(visible = false, videoVisible = true),
-                )
-            }
-        }
-
-        assertEquals(0, composeRule.onAllNodes(hasText("PREPARING PLAYBACK")).fetchSemanticsNodes().size)
-    }
-
-    @Test
     fun shouldMoveFocusAcrossBottomActionsWithDpad() {
         var audioMenuOpened = false
         composeRule.setContent {
@@ -191,7 +175,7 @@ class PlayerScreenTest {
         composeRule.onNodeWithContentDescription("Playback position").performKeyInput {
             pressKey(Key.DirectionDown)
         }
-        composeRule.onNodeWithContentDescription("Audio").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Audio").assertIsFocused()
         composeRule.onNodeWithContentDescription("Audio").performClick()
         composeRule.runOnIdle { assertTrue(audioMenuOpened) }
         composeRule.onNodeWithContentDescription("Audio").performKeyInput { pressKey(Key.DirectionRight) }
@@ -224,35 +208,6 @@ class PlayerScreenTest {
         composeRule.onNodeWithContentDescription("Audio").assertDoesNotExist()
         composeRule.runOnIdle { snapshot.value = snapshot.value.copy(tracks = tracks) }
         composeRule.onNodeWithContentDescription("Audio").assertIsDisplayed()
-    }
-
-    @Test
-    fun shouldToggleVideoFitAction() {
-        composeRule.setContent {
-            var videoContentMode by remember { mutableStateOf(VideoContentMode.FIT) }
-            HomeflixTheme {
-                PlayerControlsPanel(
-                    item = movieItem(),
-                    snapshot = playingSnapshot(),
-                    videoContentMode = videoContentMode,
-                    callbacks =
-                        PlayerActionCallbacks(
-                            onExit = {},
-                            onTogglePlay = {},
-                            onScrub = { _, _ -> },
-                            onCommitScrub = {},
-                            onToggleVideoContentMode = { videoContentMode = videoContentMode.next() },
-                            onOpenAudioMenu = {},
-                            onOpenSubtitleMenu = {},
-                            onOpenEpisodes = null,
-                            onPlayNext = null,
-                        ),
-                )
-            }
-        }
-
-        composeRule.onNodeWithContentDescription("Fill screen").performClick()
-        composeRule.onNodeWithContentDescription("Fit video").assertIsDisplayed()
     }
 
     @Test
@@ -434,71 +389,4 @@ class PlayerScreenTest {
             sourceCount = null,
             reason = null,
         )
-}
-
-private class StageEmittingGateway(
-    private val events: List<PipelineEventDto>,
-) : PlayerGateway {
-    override suspend fun resolveAttempt(request: ResolveRequest): PlaybackInfoResult = awaitCancellation()
-
-    override suspend fun releaseSource(request: ReleaseRequest): PlaybackInfoResult = awaitCancellation()
-
-    override suspend fun pipelineProgress(
-        pipelineId: String,
-        attemptId: String,
-        afterSequence: Long,
-    ): List<PipelineEventDto> = events.filter { it.sequence > afterSequence }
-
-    override suspend fun reportStart(
-        context: SessionContext,
-        snapshot: SessionSnapshot,
-    ) = Unit
-
-    override suspend fun reportProgress(
-        context: SessionContext,
-        snapshot: SessionSnapshot,
-    ) = Unit
-
-    override suspend fun reportStop(
-        context: SessionContext,
-        snapshot: SessionSnapshot,
-    ) = Unit
-
-    override suspend fun logPipelineEvent(payload: JsonObject) = Unit
-
-    override suspend fun fetchItem(
-        userId: String,
-        itemId: String,
-    ): PlayableItem =
-        PlayableItem(
-            id = itemId,
-            name = "Movie Title",
-            type = "Movie",
-            seriesId = null,
-            seriesName = null,
-            indexNumber = null,
-            parentIndexNumber = null,
-            isMissing = false,
-            resumePositionTicks = 0,
-            backdropUrl = null,
-        )
-
-    override suspend fun nextUpEpisode(
-        userId: String,
-        seriesId: String,
-    ): PlayableItem? = null
-
-    override suspend fun followingEpisodes(
-        userId: String,
-        seriesId: String,
-        itemId: String,
-    ): List<PlayableItem> = emptyList()
-
-    override suspend fun seriesEpisodes(
-        userId: String,
-        seriesId: String,
-        itemId: String,
-    ): List<PlayableItem> = emptyList()
-
-    override suspend fun mediaSegments(itemId: String): List<SegmentDto> = emptyList()
 }

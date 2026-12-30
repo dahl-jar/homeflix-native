@@ -12,18 +12,18 @@ internal suspend fun loadPage(
     pager: LibraryPager,
 ): LibraryUiState.Content? =
     try {
-        val page =
+        pager.loadNext { offset ->
             gateway.fetchPage(
                 userId = userId,
                 request =
                     LibraryPageRequest(
                         libraryId = libraryId,
                         selection = selection,
-                        startIndex = pager.nextStartIndex(),
+                        startIndex = offset,
                         limit = pager.pageSize,
                     ),
             )
-        pager.applyPage(page)
+        }
         LibraryUiState.Content(items = pager.items, total = pager.total)
     } catch (failure: CancellationException) {
         throw failure

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -24,7 +25,7 @@ import androidx.compose.ui.semantics.semantics
 @Composable
 fun TvFocusSurface(
     contentDescription: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     appearance: TvFocusAppearance = TvFocusAppearance(),
     content: @Composable BoxScope.() -> Unit,
@@ -52,10 +53,16 @@ fun TvFocusSurface(
                 .semantics { this.contentDescription = contentDescription }
                 .onFocusChanged { focusState ->
                     isFocused = focusState.isFocused
-                }.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onClick,
+                }.then(
+                    if (onClick == null) {
+                        Modifier.focusable()
+                    } else {
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onClick,
+                        )
+                    },
                 ),
         content = content,
     )

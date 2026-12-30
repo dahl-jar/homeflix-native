@@ -29,11 +29,6 @@ data class MediaStreamDto(
     val isHearingImpaired: Boolean,
     val isExternal: Boolean?,
     val codec: String? = null,
-    val profile: String? = null,
-    val level: Int? = null,
-    val bitrate: Int? = null,
-    val videoRangeType: String? = null,
-    val audioSpatialFormat: String? = null,
 )
 
 data class MediaSourceDto(

@@ -40,7 +40,7 @@ final class ExclusionManifestTest {
     @Test
     void should_reject_duplicate_mutation_identity() throws IOException {
         String row = ExclusionSamples.mutationRow();
-        this.writeManifests(row + "\n" + row.replace("reviewed compiler return", "another reason"), "");
+        this.writeManifests(row + "\n" + row.replace("1,3", "01,03").replace("reviewed compiler return", "another reason"), "");
 
         assertThrows(IllegalArgumentException.class, () -> ExclusionManifest.read(this.directory));
     }
@@ -55,7 +55,7 @@ final class ExclusionManifestTest {
     @Test
     void should_reject_duplicate_coverage_line() throws IOException {
         String row = ExclusionSamples.lineRow(12);
-        this.writeManifests("", row + "\n" + row);
+        this.writeManifests("", row + "\n" + row.replace("\t12\t", "\t012\t"));
 
         assertThrows(IllegalArgumentException.class, () -> ExclusionManifest.read(this.directory));
     }

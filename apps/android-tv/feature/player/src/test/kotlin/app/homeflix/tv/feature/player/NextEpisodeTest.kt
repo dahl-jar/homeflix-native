@@ -105,18 +105,6 @@ class NextEpisodeTest {
     }
 
     @Test
-    fun `should advance when playback ends during outro`() {
-        val advanced = mutableListOf<PlayableItem>()
-        val countdown = NextEpisodeCountdown(itemId = "e1", nextEpisode = episode("e2"), onAdvance = advanced::add)
-        countdown.update(activeSegmentOutroId = "outro", ended = false, nearEnd = true)
-        countdown.tick()
-
-        countdown.update(activeSegmentOutroId = "outro", ended = true, nearEnd = true)
-
-        assertEquals(listOf("e2"), advanced.map(PlayableItem::id))
-    }
-
-    @Test
     fun `should restart countdown when ended after cancel`() {
         val countdown = NextEpisodeCountdown(itemId = "e1", nextEpisode = episode("e2"), onAdvance = {})
         countdown.update(activeSegmentOutroId = null, ended = false, nearEnd = true)

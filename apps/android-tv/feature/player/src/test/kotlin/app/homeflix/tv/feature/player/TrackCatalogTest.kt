@@ -13,6 +13,7 @@ class TrackCatalogTest {
                 id = "source",
                 mediaStreams =
                     listOf(
+                        stream(index = 1, type = type, title = "Director commentary"),
                         stream(index = 4, type = type, language = "und", channels = 6),
                         stream(index = 7, type = type, title = "Japanese 5.1"),
                         stream(index = 9, type = type, language = "eng"),
@@ -25,7 +26,7 @@ class TrackCatalogTest {
         val unknownLabel = if (type == "Audio") "Unknown · 5.1" else "Unknown"
         assertEquals(listOf(unknownLabel, "Japanese", "English"), tracks.map { it.label })
         assertEquals(listOf(4, 7, 9), tracks.map { it.streamIndex })
-        assertEquals(listOf(0, 1, 2), tracks.map { it.typeOrdinal })
+        assertEquals(listOf(1, 2, 3), tracks.map { it.typeOrdinal })
         val selected = if (type == "Audio") catalog.selectedAudioTrack else catalog.selectedSubtitleTrack
         assertEquals(4, selected?.streamIndex)
     }

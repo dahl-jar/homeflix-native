@@ -66,6 +66,7 @@ class VideoSourceFactoryTest {
         assertEquals(TimelineMode.ABSOLUTE_ITEM, source.timelineMode)
         assertEquals(415.192, timeline.playerPositionSeconds(415.192))
         assertEquals(0.0, timeline.itemPositionSeconds(0.0))
+        assertEquals(1_000.0, timeline.itemDurationSeconds(1_000.0))
     }
 
     @Test
@@ -88,15 +89,6 @@ class VideoSourceFactoryTest {
         assertEquals(12_157.424, timeline.itemPositionSeconds(600.0))
         assertEquals(0.0, timeline.itemDurationSeconds(0.0))
         assertEquals(14_535.424, timeline.itemDurationSeconds(2_978.0))
-    }
-
-    @Test
-    fun `should keep absolute timeline positions unchanged`() {
-        val timeline = PlaybackTimeline(TimelineMode.ABSOLUTE_ITEM, originSeconds = 500.0)
-
-        assertEquals(600.0, timeline.playerPositionSeconds(600.0))
-        assertEquals(600.0, timeline.itemPositionSeconds(600.0))
-        assertEquals(1_000.0, timeline.itemDurationSeconds(1_000.0))
     }
 
     @Test

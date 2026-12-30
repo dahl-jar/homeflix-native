@@ -13,10 +13,6 @@ private const val ICON_STROKE_WIDTH = 2f
 private val ICON_SIZE = 24.dp
 private const val TORII_PATH = "M4 4q8 2 16 0M4 8h16m-8-3v3m6-3.5V20M6 4.5V20"
 
-/**
- * Torii gate used for anime libraries.
- * Path data from Tabler Icons "torii" (MIT, https://github.com/tabler/tabler-icons).
- */
 val AnimeNavIcon: ImageVector by lazy {
     ImageVector
         .Builder(

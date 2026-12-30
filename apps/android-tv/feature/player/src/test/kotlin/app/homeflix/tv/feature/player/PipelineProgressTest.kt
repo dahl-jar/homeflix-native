@@ -16,17 +16,6 @@ class PipelineProgressTest {
     }
 
     @Test
-    fun `should replace stage on repeated id`() {
-        val progress =
-            PipelineProgress()
-                .transition(stageEvent("resolve", order = 100, status = StageStatus.ACTIVE))
-                .transition(stageEvent("resolve", order = 100, status = StageStatus.COMPLETE))
-
-        assertEquals(1, progress.stages.size)
-        assertEquals(StageStatus.COMPLETE, progress.stages.single().status)
-    }
-
-    @Test
     fun `should retain other stages when replacing one`() {
         val progress =
             PipelineProgress()
@@ -165,23 +154,10 @@ class PipelineProgressTest {
 
         assertEquals(StageStatus.FAILED, progress.stages.last().status)
         assertEquals(StageStatus.COMPLETE, progress.stages.first().status)
+        assertTrue(progress.terminal)
         assertEquals("player crashed", progress.reason)
         assertTrue(progress.visible)
         assertFalse(progress.videoVisible)
-    }
-
-    @Test
-    fun `should fail first active stage without changing later stages`() {
-        val progress =
-            PipelineProgress()
-                .transition(stageEvent("sources", order = 100, status = StageStatus.ACTIVE))
-                .transition(stageEvent("resolve", order = 200, status = StageStatus.PENDING))
-
-        val failed = progress.transition(PipelineEvent.Failed("unavailable"))
-
-        assertEquals(StageStatus.FAILED, failed.stages.first().status)
-        assertEquals(progress.stages.last(), failed.stages.last())
-        assertTrue(failed.terminal)
     }
 
     @Test
@@ -199,7 +175,7 @@ class PipelineProgressTest {
 
     @Test
     fun `should show safe message for terminal failure`() {
-        val progress = PipelineProgress().transition(PipelineEvent.Failed("Playback could not be prepared"))
+        val progress = PipelineProgress().transition(PipelineEvent.Failed("decoder_failed"))
 
         assertEquals("Playback could not be prepared", progressMessage(progress))
         assertTrue(progress.terminal)

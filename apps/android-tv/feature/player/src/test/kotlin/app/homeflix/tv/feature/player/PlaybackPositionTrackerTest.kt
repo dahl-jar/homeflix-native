@@ -21,7 +21,13 @@ class PlaybackPositionTrackerTest {
         val tracker = PlaybackPositionTracker(startPositionSeconds = 600.0)
 
         tracker.armUserSeek(300.0)
+        val previous = tracker.confirmedPositionSeconds
+        val stale = tracker.update(601.0)
         val decision = tracker.update(300.5)
+
+        assertEquals(600.0, previous)
+        assertEquals(600.0, stale.positionSeconds)
+        assertFalse(tracker.update(0.0).accepted)
 
         assertTrue(decision.accepted)
         assertEquals(300.5, decision.positionSeconds)

@@ -21,7 +21,11 @@ class PlaybackNegotiatorTest {
         runTest {
             val events = mutableListOf<PipelineEvent>()
 
-            val accepted = negotiator().negotiate(request(), events::add)
+            val request = request()
+            val accepted = negotiator().negotiate(request, events::add)
+
+            val event = request.pipeline.nextEvent("player_failed")
+            assertEquals("Remux", event.getValue("sourceName").jsonPrimitive.content)
 
             assertEquals("source-1", accepted.released.mediaSourceId)
             assertEquals(PlayMethod.DIRECT_PLAY, accepted.released.playMethod)
@@ -81,17 +85,6 @@ class PlaybackNegotiatorTest {
             val release = gateway.releaseRequests.single()
             assertEquals(false, release.policy.enableDirectPlay)
             assertEquals(true, release.policy.enableDirectStream)
-        }
-
-    @Test
-    fun `should retain selected source name for later telemetry`() =
-        runTest {
-            val request = request()
-
-            negotiator().negotiate(request) {}
-
-            val event = request.pipeline.nextEvent("player_failed")
-            assertEquals("Remux", event.getValue("sourceName").jsonPrimitive.content)
         }
 
     @Test
@@ -159,22 +152,12 @@ class PlaybackNegotiatorTest {
             val accepted = negotiator(audioProfile()).negotiate(request()) {}
 
             assertEquals(2, accepted.released.audioStreamIndex)
+            assertEquals(1, watcherFactory.watchCount)
             assertEquals("copy", accepted.audioDelivery)
             assertEquals(2, gateway.resolveRequests.size)
             assertEquals(TrackOverride("source-1", 2, -1), gateway.resolveRequests.last().trackOverride)
             assertEquals("audio-copy-handle", gateway.releaseRequests.single().pipelineHandle)
             assertEquals(120_000_000L, gateway.resolveRequests.last().startTimeTicks)
-        }
-
-    @Test
-    fun `should not watch progress during compatible audio resolution`() =
-        runTest {
-            gateway.resolveResult = conversionPlaybackInfo()
-
-            negotiator(audioProfile()).negotiate(request()) {}
-
-            assertEquals(2, gateway.resolveRequests.size)
-            assertEquals(1, watcherFactory.watchCount)
         }
 
     @Test
@@ -208,6 +191,8 @@ class PlaybackNegotiatorTest {
         runTest {
             val info = conversionPlaybackInfo()
             val source = info.mediaSources.single()
+            val original = source.mediaStreams.first()
+            val selected = if (constraint == "unknownLanguage") original.copy(language = null) else original
             val alternate = source.mediaStreams.last()
             val track =
                 when (constraint) {
@@ -228,7 +213,7 @@ class PlaybackNegotiatorTest {
                     mediaSources =
                         listOf(
                             source.copy(
-                                mediaStreams = listOf(source.mediaStreams.first(), track),
+                                mediaStreams = listOf(selected, track),
                             ),
                         ),
                 )
@@ -282,6 +267,17 @@ class PlaybackNegotiatorTest {
             createPipelineId = { "native-abc" },
         )
 
+    @Test
+    fun `should refuse excluded sources before release`() =
+        runTest {
+            val request = request(excludedSourceIds = setOf("source-1"))
+
+            val failure = runCatching { negotiator().negotiate(request) {} }.exceptionOrNull()
+
+            assertTrue(failure is NoCompatibleSourceException)
+            assertTrue(gateway.releaseRequests.isEmpty())
+        }
+
     private fun request(
         excludedSourceIds: Set<String> = emptySet(),
         trackOverride: TrackOverride? = null,
@@ -312,7 +308,7 @@ class PlaybackNegotiatorTest {
         )
 }
 
-private fun playbackInfo(sources: List<MediaSourceDto> = listOf(mediaSource())): PlaybackInfoResult =
+internal fun playbackInfo(sources: List<MediaSourceDto> = listOf(mediaSource())): PlaybackInfoResult =
     PlaybackInfoResult(
         playSessionId = "session-1",
         errorCode = null,
@@ -339,45 +335,6 @@ private fun mediaSource(): MediaSourceDto =
         transcodingSubProtocol = null,
         mediaStreams = emptyList(),
     )
-
-private class FakePlaybackInfoGateway : PlaybackInfoGateway {
-    var resolveResult: PlaybackInfoResult = playbackInfo()
-    var overrideResult: PlaybackInfoResult? = null
-    var resolveFailure: Exception? = null
-    var releaseFailure: Exception? = null
-    val resolveRequests = mutableListOf<ResolveRequest>()
-    val releaseRequests = mutableListOf<ReleaseRequest>()
-
-    override suspend fun resolveAttempt(request: ResolveRequest): PlaybackInfoResult {
-        resolveRequests.add(request)
-        resolveFailure?.let { throw it }
-        return if (request.trackOverride != null) overrideResult ?: resolveResult else resolveResult
-    }
-
-    override suspend fun releaseSource(request: ReleaseRequest): PlaybackInfoResult {
-        releaseRequests.add(request)
-        releaseFailure?.let { throw it }
-        return resolveResult
-    }
-}
-
-private class RecordingWatcherFactory : ProgressWatcherFactory {
-    var stopped = false
-    var watchCount = 0
-
-    override fun watch(
-        pipelineId: String,
-        attemptId: String,
-        onEvent: (PipelineEvent) -> Unit,
-    ): ProgressWatchHandle {
-        watchCount += 1
-        return object : ProgressWatchHandle {
-            override suspend fun stop() {
-                stopped = true
-            }
-        }
-    }
-}
 
 private fun audioProfile(): JsonObject =
     Json.parseToJsonElement(

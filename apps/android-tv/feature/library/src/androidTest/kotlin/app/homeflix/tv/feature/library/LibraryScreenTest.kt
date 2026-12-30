@@ -1,9 +1,12 @@
 package app.homeflix.tv.feature.library
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.requestFocus
 import app.homeflix.tv.core.catalog.LibrarySummary
 import app.homeflix.tv.core.catalog.MediaItem
 import app.homeflix.tv.core.catalog.MediaPage
@@ -35,9 +38,11 @@ class LibraryScreenTest {
     @Test
     fun shouldReloadOnFilterChange() {
         val gateway = FakeLibraryGateway()
+        val visible = mutableStateOf(true)
+        val session = LibrarySession()
         composeRule.setContent {
             HomeflixTheme {
-                libraryScreen(gateway)
+                if (visible.value) libraryScreen(gateway, session) { visible.value = false }
             }
         }
 
@@ -53,6 +58,14 @@ class LibraryScreenTest {
             )
             assertEquals(0, gateway.pageRequests.last().startIndex)
         }
+        val requests = gateway.pageRequests.size
+        composeRule.onNodeWithContentDescription("Two card").requestFocus().performClick()
+        composeRule.onNodeWithContentDescription("Two card").assertDoesNotExist()
+        composeRule.runOnIdle { visible.value = true }
+
+        composeRule.onNodeWithContentDescription("Two card").assertIsFocused()
+        composeRule.onNodeWithText("Drama").assertExists()
+        composeRule.runOnIdle { assertEquals(requests, gateway.pageRequests.size) }
     }
 
     @Test
@@ -80,7 +93,11 @@ class LibraryScreenTest {
 }
 
 @androidx.compose.runtime.Composable
-private fun libraryScreen(gateway: FakeLibraryGateway) {
+private fun libraryScreen(
+    gateway: FakeLibraryGateway,
+    session: LibrarySession = androidx.compose.runtime.remember { LibrarySession() },
+    onSelected: (String) -> Unit = {},
+) {
     LibraryScreen(
         gateway = gateway,
         userId = "user-one",
@@ -89,7 +106,8 @@ private fun libraryScreen(gateway: FakeLibraryGateway) {
         profile = TvNavProfile(name = "Darrow", avatarUrl = null),
         onHomeSelected = {},
         onLibrarySelected = {},
-        onMediaSelected = {},
+        session = session,
+        onMediaSelected = onSelected,
         onProfileSelected = {},
     )
 }

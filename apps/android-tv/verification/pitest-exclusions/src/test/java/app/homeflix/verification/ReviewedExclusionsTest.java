@@ -66,7 +66,9 @@ final class ReviewedExclusionsTest {
     void should_reject_removed_class() throws IOException {
         ExclusionSession session = this.session(ExclusionSamples.mutationRow().replace("sample.Policy", "sample.Gone"), "");
 
-        assertThrows(IllegalStateException.class, () -> session.transform(this.coverage()));
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> session.filter(ClassName.fromString("sample.Gone"), List.of()));
+        assertEquals("Missing reviewed class: sample.Gone", failure.getMessage());
     }
 
     @Test

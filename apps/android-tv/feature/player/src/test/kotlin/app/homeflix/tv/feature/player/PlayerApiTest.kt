@@ -102,7 +102,6 @@ class PlayerApiTest {
             assertEquals("mkv", mediaSource.container)
             assertEquals(false, mediaSource.isRemote)
             assertEquals("eac3", firstStream.codec)
-            assertEquals(1_024_000, firstStream.bitrate)
             assertEquals(
                 2,
                 mediaSource.mediaStreams.size,

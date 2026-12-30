@@ -1,10 +1,13 @@
 package app.homeflix.tv
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.requestFocus
+import androidx.test.espresso.Espresso.pressBack
 import app.homeflix.tv.core.catalog.MediaItem
 import app.homeflix.tv.feature.auth.AuthGateway
 import app.homeflix.tv.feature.auth.AuthProfile
@@ -37,6 +40,11 @@ class HomeflixRouteTest {
                 .isNotEmpty()
         }
         composeRule.onNodeWithContentDescription("Featured One card").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Search").performClick()
+        composeRule.onNodeWithContentDescription("Search query").assertIsFocused()
+        composeRule.onNodeWithContentDescription("Search selected").requestFocus()
+        pressBack()
+        composeRule.onNodeWithContentDescription("Featured One card").assertIsFocused()
     }
 }
 

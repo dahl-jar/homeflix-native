@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,7 +31,9 @@ import androidx.tv.material3.Text
 import app.homeflix.tv.core.designsystem.HomeflixColors
 import app.homeflix.tv.core.designsystem.TvFocusAppearance
 import app.homeflix.tv.core.designsystem.TvFocusSurface
+import kotlinx.coroutines.delay
 
+private const val NOTICE_DURATION_MS = 4_000L
 private val BUTTON_CORNER_RADIUS = 8.dp
 private val BUTTON_HORIZONTAL_PADDING = 16.dp
 private val BUTTON_VERTICAL_PADDING = 8.dp
@@ -41,7 +45,6 @@ private val PROMPT_ICON_SPACING = 8.dp
 private const val BUTTON_FONT_SIZE = 14
 private const val PROMPT_FONT_SIZE = 16
 private const val COUNTDOWN_SWEEP_MS = 1_000
-private val ButtonBackground = Color.White.copy(alpha = 0.1f)
 private val ButtonTextDark = Color(0xFF141414)
 private val WatchCreditsBackground = Color.White.copy(alpha = 0.18f)
 private val CountdownSweep = Color(0xFFB3B3B3)
@@ -61,7 +64,6 @@ fun SkipSegmentButton(
         }
     OverlayPillButton(
         label = label,
-        filled = true,
         onClick = onSkip,
         modifier = modifier.focusRequester(focusRequester),
     )
@@ -148,7 +150,6 @@ private fun PromptLabel(
 @Composable
 private fun OverlayPillButton(
     label: String,
-    filled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -158,19 +159,103 @@ private fun OverlayPillButton(
         appearance =
             TvFocusAppearance(
                 shape = RoundedCornerShape(BUTTON_CORNER_RADIUS),
-                backgroundColor = if (filled) Color.White else ButtonBackground,
-                showFocusBorder = !filled,
+                backgroundColor = Color.White,
+                showFocusBorder = false,
             ),
         modifier = modifier,
     ) {
         Text(
             text = label,
-            color = if (filled) ButtonTextDark else HomeflixColors.OnBackground,
+            color = ButtonTextDark,
             fontSize = BUTTON_FONT_SIZE.sp,
             fontWeight = FontWeight.SemiBold,
             modifier =
                 Modifier
                     .padding(horizontal = BUTTON_HORIZONTAL_PADDING, vertical = BUTTON_VERTICAL_PADDING),
+        )
+    }
+}
+
+@Composable
+internal fun PlayerNotice(
+    notice: PlaybackNotice?,
+    dismiss: () -> Unit,
+) {
+    val message =
+        when (notice) {
+            PlaybackNotice.AUDIO_SWITCH_FAILED -> "Could not switch the audio track"
+            null -> return
+        }
+    LaunchedEffect(notice) {
+        delay(NOTICE_DURATION_MS)
+        dismiss()
+    }
+    Text(
+        text = message,
+        color = Color.White,
+        modifier =
+            Modifier
+                .background(Color.Black, RoundedCornerShape(BUTTON_CORNER_RADIUS))
+                .padding(BUTTON_HORIZONTAL_PADDING, BUTTON_VERTICAL_PADDING),
+    )
+}
+
+private val FAILURE_BUTTON_CORNER_RADIUS = 8.dp
+private val FAILURE_BUTTON_HORIZONTAL_PADDING = 16.dp
+private val FAILURE_BUTTON_VERTICAL_PADDING = 8.dp
+private val FAILURE_STACK_SPACING = 24.dp
+private val FAILURE_BUTTON_SPACING = 12.dp
+private val FailureButtonText = Color(0xFF141414)
+
+@Composable
+internal fun PlayerFailure(
+    reason: String,
+    onRetry: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(FAILURE_STACK_SPACING),
+        modifier = modifier,
+    ) {
+        Text(
+            text = reason,
+            color = HomeflixColors.OnBackground,
+            fontSize = LOADING_TEXT_SIZE.sp,
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(FAILURE_BUTTON_SPACING),
+        ) {
+            PlayerFailureButton(label = "Retry", onClick = onRetry)
+            PlayerFailureButton(label = "Back", onClick = onBack)
+        }
+    }
+}
+
+@Composable
+private fun PlayerFailureButton(
+    label: String,
+    onClick: () -> Unit,
+) {
+    TvFocusSurface(
+        contentDescription = label,
+        onClick = onClick,
+        appearance =
+            TvFocusAppearance(
+                shape = RoundedCornerShape(FAILURE_BUTTON_CORNER_RADIUS),
+                backgroundColor = Color.White,
+            ),
+    ) {
+        Text(
+            text = label,
+            color = FailureButtonText,
+            fontSize = LOADING_TEXT_SIZE.sp,
+            modifier =
+                Modifier.padding(
+                    horizontal = FAILURE_BUTTON_HORIZONTAL_PADDING,
+                    vertical = FAILURE_BUTTON_VERTICAL_PADDING,
+                ),
         )
     }
 }

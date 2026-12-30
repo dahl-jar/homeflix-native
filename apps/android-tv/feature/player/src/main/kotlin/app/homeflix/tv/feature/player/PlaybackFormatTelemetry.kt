@@ -11,11 +11,10 @@ private const val UNKNOWN_COLOR_TRANSFER = -1
 fun playbackFormatTelemetry(
     trackType: String,
     format: Format,
-    colorTransferOverride: Int? = null,
 ): Map<String, Any?> {
     val sampleMimeType = format.sampleMimeType
     val dolbyVision = isDolbyVision(sampleMimeType, format.codecs)
-    val colorTransfer = colorTransferOverride ?: format.colorInfo?.colorTransfer ?: UNKNOWN_COLOR_TRANSFER
+    val colorTransfer = format.colorInfo?.colorTransfer ?: UNKNOWN_COLOR_TRANSFER
     return buildMap {
         put("trackType", trackType)
         sampleMimeType?.let { put("sampleMimeType", it) }

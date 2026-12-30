@@ -50,6 +50,11 @@ private const val HERO_SETTLE_MILLIS = 220L
 private const val RAIL_SWAP_MILLIS = 160
 private const val FEATURED_RAIL_ID = "featured"
 
+class HomeFocus {
+    internal var row: String? = null
+    internal var card: String? = null
+}
+
 @OptIn(FlowPreview::class)
 @Composable
 fun HomeCatalog(
@@ -61,6 +66,7 @@ fun HomeCatalog(
     onLibrarySelected: (LibrarySummary) -> Unit = {},
     onSearchSelected: () -> Unit = {},
     modifier: Modifier = Modifier,
+    focus: HomeFocus = remember { HomeFocus() },
 ) {
     val firstCardFocusRequester = remember { FocusRequester() }
     val railEntryFocusRequester = remember { FocusRequester() }
@@ -68,12 +74,6 @@ fun HomeCatalog(
     val profileFocusRequester = remember { FocusRequester() }
     var focused by remember(content) { mutableStateOf(HomePolicy.initialHero(content)) }
     var hero by remember(content) { mutableStateOf(HomePolicy.initialHero(content)) }
-
-    LaunchedEffect(content) {
-        if (hero != null) {
-            firstCardFocusRequester.requestFocus()
-        }
-    }
 
     LaunchedEffect(content) {
         snapshotFlow { focused }
@@ -90,6 +90,7 @@ fun HomeCatalog(
         HomeHero(item = hero)
         HomeRails(
             content = content,
+            focus = focus,
             railFocus =
                 HomeRailFocus(
                     firstCard = firstCardFocusRequester,
@@ -124,7 +125,6 @@ private fun featuredRail(items: List<MediaItem>): HomeRail =
         id = FEATURED_RAIL_ID,
         title = "Featured",
         items = items,
-        variant = HomeRailVariant.Poster,
     )
 
 private fun railSlots(content: HomeContent): List<HomeRail> =
@@ -151,15 +151,20 @@ private fun railStep(
 private fun HomeRails(
     content: HomeContent,
     railFocus: HomeRailFocus,
+    focus: HomeFocus,
     onFocused: (MediaItem) -> Unit,
     onMediaSelected: (String) -> Unit,
 ) {
     val rails = remember(content) { railSlots(content) }
-    var index by remember(content) { mutableIntStateOf(0) }
-    val rail = rails.getOrNull(index) ?: return
-    LaunchedEffect(rail.id) {
-        runCatching { railFocus.firstCard.requestFocus() }
+    var index by remember(content) {
+        mutableIntStateOf(
+            rails
+                .indexOfFirst { row ->
+                    row.id == focus.row && row.items.any { it.id == focus.card }
+                }.coerceAtLeast(0),
+        )
     }
+    val rail = rails.getOrNull(index) ?: return
     Box(
         modifier =
             Modifier
@@ -183,7 +188,12 @@ private fun HomeRails(
             HomeMediaRail(
                 rail = shown,
                 railFocus = railFocus,
-                onFocused = onFocused,
+                selectedId = focus.card.takeIf { focus.row == shown.id },
+                onFocused = { item ->
+                    focus.row = shown.id
+                    focus.card = item.id
+                    onFocused(item)
+                },
                 onMediaSelected = onMediaSelected,
             )
         }

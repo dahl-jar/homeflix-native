@@ -18,6 +18,13 @@ class LibraryPager(
 
     fun nextStartIndex(): Int = fetched
 
+    internal suspend fun loadNext(fetch: suspend (Int) -> MediaPage) {
+        val initialSize = loaded.size
+        do {
+            applyPage(fetch(fetched))
+        } while (loaded.size == initialSize && fetched < total)
+    }
+
     fun applyPage(page: MediaPage) {
         fetched += page.items.size
         loaded += page.items.filter { item -> seenIds.add(item.id) }

@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.media3.common.Format
-import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
@@ -49,14 +48,14 @@ internal fun MatchPlaybackFrameRate(player: ExoPlayer) {
                     eventTime: AnalyticsListener.EventTime,
                     state: Int,
                 ) {
-                    if (state == Player.STATE_ENDED) controller.restore()
+                    controller.playbackState(state)
                 }
             }
         player.addAnalyticsListener(listener)
         player.videoFormat?.let { controller.match(it.frameRate) }
         onDispose {
             player.removeAnalyticsListener(listener)
-            controller.restore()
+            controller.close()
         }
     }
 }

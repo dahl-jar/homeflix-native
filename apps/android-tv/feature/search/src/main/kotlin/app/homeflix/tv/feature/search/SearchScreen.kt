@@ -17,11 +17,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import app.homeflix.tv.core.catalog.LibrarySummary
@@ -31,6 +33,7 @@ import app.homeflix.tv.core.designsystem.TvNavProfile
 import app.homeflix.tv.core.designsystem.TvNavigationRail
 import app.homeflix.tv.core.designsystem.libraryNavEntries
 import app.homeflix.tv.core.designsystem.libraryNavRouter
+import kotlinx.coroutines.flow.first
 
 private enum class SelectionState {
     Idle,
@@ -49,11 +52,11 @@ fun SearchScreen(
     onProfileSelected: () -> Unit,
     onMediaSelected: (String) -> Unit,
     debounceMillis: Long = DEBOUNCE_MILLIS,
+    session: SearchSession = remember(userId) { SearchSession() },
 ) {
     val scope = rememberCoroutineScope()
-    var query by remember { mutableStateOf("") }
-    var state by remember { mutableStateOf(SearchUiState()) }
-    var popular by remember { mutableStateOf(emptyList<MediaItem>()) }
+    var state by session::results
+    val restore = remember(session, state.query) { session.selectedId }
     var selection by remember { mutableStateOf(SelectionState.Idle) }
     val controller =
         remember(gateway, userId, debounceMillis) {
@@ -65,31 +68,36 @@ fun SearchScreen(
         onDispose { controller.dispose() }
     }
     LaunchedEffect(Unit) {
-        focus.content.requestFocus()
+        if (restore == null) focus.content.requestFocus()
+        if (state.status in listOf(SearchStatus.Loading, SearchStatus.Debouncing)) controller.onQuery(state.query)
     }
     LaunchedEffect(gateway, userId) {
-        popular = attempt { gateway.fetchPopular(userId) }.orEmpty()
+        if (session.popular.isEmpty()) session.popular = attempt { gateway.fetchPopular(userId) }.orEmpty()
     }
 
     SearchScaffold(
-        query = query,
-        state = state,
-        popular = popular,
+        session = session,
+        restore = restore,
         selection = selection,
         focus = focus,
         onQueryChange = { changed ->
-            query = changed
+            session.selectedId = null
             selection = SelectionState.Idle
             controller.onQuery(changed)
         },
         onItemSelected = { item ->
+            if (selection == SelectionState.Pending) return@SearchScaffold
             if (state.results.isInLibrary(item) || state.status == SearchStatus.Idle) {
+                session.selectedId = item.id
                 onMediaSelected(item.id)
-            } else if (selection != SelectionState.Pending) {
+            } else {
                 selection = SelectionState.Pending
                 controller.select(item.id) { canonicalId ->
                     selection = if (canonicalId == null) SelectionState.Failed else SelectionState.Idle
-                    canonicalId?.let(onMediaSelected)
+                    if (canonicalId != null) {
+                        session.selectedId = item.id
+                        onMediaSelected(canonicalId)
+                    }
                 }
             }
         },
@@ -113,15 +121,18 @@ private class SearchFocus(
 
 @Composable
 private fun SearchScaffold(
-    query: String,
-    state: SearchUiState,
-    popular: List<MediaItem>,
+    session: SearchSession,
+    restore: String?,
     selection: SelectionState,
     focus: SearchFocus,
     onQueryChange: (String) -> Unit,
     onItemSelected: (MediaItem) -> Unit,
     rail: @Composable BoxScope.() -> Unit,
 ) {
+    val query = session.results.query
+    val field = remember { FocusRequester() }
+    var pending by remember(query) { mutableStateOf(false) }
+    FocusPendingSearch(session, focus, pending) { pending = false }
     val keyboard = LocalSoftwareKeyboardController.current
 
     DisposableEffect(keyboard) {
@@ -147,10 +158,11 @@ private fun SearchScaffold(
             Spacer(Modifier.height(HEADER_SPACING))
             SearchField(
                 query = query,
+                modifier = Modifier.focusRequester(field).onFocusChanged { if (!it.isFocused) pending = false },
                 onQueryChange = onQueryChange,
                 onSearchAction = {
                     keyboard?.hide()
-                    runCatching { focus.firstCard.requestFocus() }
+                    pending = true
                 },
             )
             if (selection == SelectionState.Failed) {
@@ -159,9 +171,12 @@ private fun SearchScaffold(
             }
             Spacer(Modifier.height(FIELD_SPACING))
             SearchResultsColumn(
-                state = state,
-                popular = popular,
-                onRetry = { onQueryChange(query) },
+                session = session,
+                restore = restore,
+                onRetry = {
+                    field.requestFocus()
+                    onQueryChange(query)
+                },
                 onMediaSelected = onItemSelected,
                 firstCardFocusRequester = focus.firstCard,
             )
@@ -169,6 +184,35 @@ private fun SearchScaffold(
         rail()
         if (selection == SelectionState.Pending) {
             SelectionOverlay()
+        }
+    }
+}
+
+@Composable
+private fun FocusPendingSearch(
+    session: SearchSession,
+    focus: SearchFocus,
+    pending: Boolean,
+    onFocused: () -> Unit,
+) {
+    val results = session.results.results
+    val row =
+        when {
+            results.movies.isNotEmpty() -> session.movies
+            results.series.isNotEmpty() -> session.series
+            session.results.status == SearchStatus.Idle && session.popular.isNotEmpty() -> session.movies
+            else -> null
+        }
+    LaunchedEffect(pending, row) {
+        if (pending && row != null) {
+            row.scrollToItem(0)
+            snapshotFlow {
+                row.layoutInfo.visibleItemsInfo
+                    .firstOrNull()
+                    ?.index
+            }.first { it == 0 }
+            focus.firstCard.requestFocus()
+            onFocused()
         }
     }
 }

@@ -20,7 +20,8 @@ fun HomeScreen(
     onLibrarySelected: (LibrarySummary) -> Unit = {},
     onSearchSelected: () -> Unit = {},
     cachedContent: HomeContent? = null,
-    onContentLoaded: (HomeContent) -> Unit = {},
+    onContentLoaded: (HomeContent?) -> Unit = {},
+    focus: HomeFocus = remember(viewer.id) { HomeFocus() },
 ) {
     var state by remember(gateway, viewer.id) {
         mutableStateOf<HomeUiState>(
@@ -32,6 +33,9 @@ fun HomeScreen(
         val loaded = loadHome(gateway, viewer.id)
         if (loaded is HomeUiState.Content) {
             onContentLoaded(loaded.value)
+            state = loaded
+        } else if (loaded == HomeUiState.Empty) {
+            onContentLoaded(null)
             state = loaded
         } else if (state !is HomeUiState.Content) {
             state = loaded
@@ -47,6 +51,7 @@ fun HomeScreen(
         is HomeUiState.Content ->
             HomeCatalog(
                 content = current.value,
+                focus = focus,
                 viewer = viewer,
                 onMediaSelected = onMediaSelected,
                 onProfileSelected = onProfileSelected,

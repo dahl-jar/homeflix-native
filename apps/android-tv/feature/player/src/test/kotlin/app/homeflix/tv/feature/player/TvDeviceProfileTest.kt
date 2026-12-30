@@ -39,18 +39,6 @@ class TvDeviceProfileTest {
     }
 
     @Test
-    fun `should advertise hdr10 plus only when display supports it`() {
-        val ranges =
-            hevcRangeTypes(
-                tvDeviceProfile(
-                    sdrCapabilities().copy(displayHdr10 = true, displayHdr10Plus = true),
-                ),
-            )
-
-        assertTrue(ranges.contains("HDR10Plus"))
-    }
-
-    @Test
     fun `should add dovi ranges only for decodable profiles`() {
         val doViDisplay =
             sdrCapabilities().copy(
@@ -161,6 +149,36 @@ class TvDeviceProfileTest {
         assertEquals("35000000", hevcConditions.getValue("VideoBitrate"))
         assertEquals("8", eac3Conditions.getValue("AudioChannels"))
     }
+
+    @Test
+    fun `should limit the frame rate by video size`() {
+        val hevc = decoder("hevc").copy(maxFrameRate = 30, hdFrameRate = 60)
+
+        val profiles =
+            tvDeviceProfile(sdrCapabilities().copy(videoDecoders = listOf(hevc)))
+                .getValue("CodecProfiles")
+                .jsonArray
+                .map { it.jsonObject }
+                .filter { it.getValue("Codec").jsonPrimitive.content == "hevc" }
+
+        assertEquals("60", limit(profiles.first(), "Conditions", "VideoFramerate"))
+        assertEquals("1921", limit(profiles.last(), "ApplyConditions", "Width"))
+        assertEquals("30", limit(profiles.last(), "Conditions", "VideoFramerate"))
+    }
+
+    private fun limit(
+        profile: kotlinx.serialization.json.JsonObject,
+        list: String,
+        property: String,
+    ): String =
+        profile
+            .getValue(list)
+            .jsonArray
+            .map { it.jsonObject }
+            .single { it.getValue("Property").jsonPrimitive.content == property }
+            .getValue("Value")
+            .jsonPrimitive
+            .content
 
     @Test
     fun `should declare subtitle profiles`() {

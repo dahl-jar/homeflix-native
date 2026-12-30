@@ -2,6 +2,7 @@ package app.homeflix.tv.feature.library
 
 import app.homeflix.tv.core.catalog.MediaItem
 import app.homeflix.tv.core.catalog.MediaPage
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -42,18 +43,25 @@ class LibraryPagerTest {
 
         pager.applyPage(MediaPage(items = mediaItems(2, from = 2), totalRecordCount = 5))
 
+        assertEquals(5, pager.nextStartIndex())
         assertEquals(listOf("item-0", "item-1", "item-2", "item-3"), pager.items.map(MediaItem::id))
     }
 
     @Test
-    fun `should advance start index past dropped ids`() {
-        val pager = LibraryPager()
-        pager.applyPage(MediaPage(items = mediaItems(3), totalRecordCount = 5))
+    fun `should skip pages containing only known titles`() =
+        runBlocking {
+            val pager = LibraryPager(1)
+            pager.applyPage(MediaPage(mediaItems(1), 4))
+            val offsets = mutableListOf<Int>()
 
-        pager.applyPage(MediaPage(items = mediaItems(2, from = 2), totalRecordCount = 5))
+            pager.loadNext { offset ->
+                offsets += offset
+                MediaPage(mediaItems(1, from = if (offset == 1) 0 else offset), 4)
+            }
 
-        assertEquals(5, pager.nextStartIndex())
-    }
+            assertEquals(listOf(1, 2), offsets)
+            assertEquals(listOf("item-0", "item-2"), pager.items.map(MediaItem::id))
+        }
 
     @Test
     fun `should stop on empty page`() {

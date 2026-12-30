@@ -1,5 +1,6 @@
 package app.homeflix.tv.feature.search
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.requestFocus
 import app.homeflix.tv.core.catalog.MediaItem
 import app.homeflix.tv.core.designsystem.HomeflixTheme
 import app.homeflix.tv.core.designsystem.TvNavProfile
@@ -24,10 +26,12 @@ class SearchScreenTest {
 
     @Test
     fun shouldShowPopularWhenBlank() {
-        setSearchScreen(FakeSearchGateway())
+        var opened: String? = null
+        setSearchScreen(FakeSearchGateway()) { opened = it }
 
         composeRule.onNodeWithText("Popular on Homeflix").assertExists()
-        composeRule.onNodeWithContentDescription("Hunter card").assertExists()
+        composeRule.onNodeWithContentDescription("Hunter card").performClick()
+        composeRule.runOnIdle { assertEquals("hunter", opened) }
     }
 
     @Test
@@ -120,10 +124,66 @@ class SearchScreenTest {
         composeRule.onNodeWithText("Search is unavailable. Try again.").assertExists()
 
         gateway.failSearch = false
-        composeRule.onNodeWithContentDescription("Retry search").performClick()
+        composeRule.onNodeWithContentDescription("Retry search").requestFocus().performClick()
+        composeRule.onNodeWithContentDescription("Search query").assertIsFocused()
 
         composeRule.waitUntilExists("Dune Prophecy card")
         composeRule.onNodeWithText("Search is unavailable. Try again.").assertDoesNotExist()
+    }
+
+    @Test
+    fun shouldFocusDelayedResult() {
+        val ready = CompletableDeferred<Unit>()
+        setSearchScreen(FakeSearchGateway(ready = ready))
+        composeRule.onNodeWithContentDescription("Search query").performTextInput("du")
+        composeRule.onNodeWithContentDescription("Search query").performImeAction()
+
+        ready.complete(Unit)
+
+        composeRule.waitUntilExists("Dune card")
+        composeRule.onNodeWithContentDescription("Dune card").assertIsFocused()
+    }
+
+    @Test
+    fun shouldCancelFocusRequestWhenQueryChanges() {
+        val ready = CompletableDeferred<Unit>()
+        setSearchScreen(FakeSearchGateway(ready = ready))
+        val field = composeRule.onNodeWithContentDescription("Search query")
+        field.performTextInput("du")
+        field.performImeAction()
+        field.performTextInput("ne")
+        ready.complete(Unit)
+
+        composeRule.waitUntilExists("Dune card")
+        field.assertIsFocused()
+    }
+
+    @Test
+    fun shouldKeepNavigationFocusWhenResultsArrive() {
+        val ready = CompletableDeferred<Unit>()
+        setSearchScreen(FakeSearchGateway(ready = ready))
+        val field = composeRule.onNodeWithContentDescription("Search query")
+        field.performTextInput("du")
+        field.performImeAction()
+        composeRule.onNodeWithContentDescription("Home").requestFocus()
+        ready.complete(Unit)
+
+        composeRule.waitUntilExists("Dune card")
+        composeRule.onNodeWithContentDescription("Home").assertIsFocused()
+    }
+
+    @Test
+    fun shouldIgnoreSecondSelectionWhileResolving() {
+        val resolution = CompletableDeferred<Unit>()
+        val opened = mutableListOf<String>()
+        setSearchScreen(FakeSearchGateway(resolution = resolution)) { opened.add(it) }
+        composeRule.onNodeWithContentDescription("Search query").performTextInput("du")
+        composeRule.waitUntilExists("Dune Prophecy card")
+        composeRule.onNodeWithContentDescription("Dune Prophecy card").performClick()
+        composeRule.onNodeWithContentDescription("Dune card").performClick()
+        resolution.complete(Unit)
+
+        composeRule.runOnIdle { assertEquals(listOf("canonical-1"), opened) }
     }
 
     @Test
@@ -147,13 +207,34 @@ class SearchScreenTest {
         composeRule.onNodeWithContentDescription("Match 1 card").assertIsFocused()
     }
 
+    @Test
+    fun shouldRestoreSelectedResult() {
+        val visible = mutableStateOf(true)
+        val session = SearchSession()
+        val gateway = FakeSearchGateway(earlierMatches = 9)
+        setSearchScreen(gateway, visible = { visible.value }, session = session) { visible.value = false }
+        composeRule.onNodeWithContentDescription("Search query").performTextInput("du")
+        composeRule.waitUntilExists("Dune Prophecy card")
+        composeRule.onNodeWithContentDescription("Dune Prophecy card").requestFocus().performClick()
+        composeRule.onNodeWithContentDescription("Search query").assertDoesNotExist()
+
+        composeRule.runOnIdle { visible.value = true }
+
+        composeRule.onNodeWithText("du").assertExists()
+        composeRule.onNodeWithContentDescription("Dune Prophecy card").assertIsFocused()
+    }
+
     private fun setSearchScreen(
         gateway: SearchGateway,
+        visible: () -> Boolean = { true },
+        session: SearchSession = SearchSession(),
         onMediaSelected: (String) -> Unit = {},
     ) {
         composeRule.setContent {
             HomeflixTheme {
+                if (!visible()) return@HomeflixTheme
                 SearchScreen(
+                    session = session,
                     gateway = gateway,
                     userId = "user-one",
                     profile = TvNavProfile(name = "Darrow", avatarUrl = null),
@@ -176,6 +257,8 @@ class SearchScreenTest {
 }
 
 private class FakeSearchGateway(
+    private val ready: CompletableDeferred<Unit> = CompletableDeferred(Unit),
+    private val resolution: CompletableDeferred<Unit> = CompletableDeferred(Unit),
     private val searchPending: Boolean = false,
     private val emptySearch: Boolean = false,
     var failSearch: Boolean = false,
@@ -189,6 +272,7 @@ private class FakeSearchGateway(
         userId: String,
         request: SearchRequest,
     ): List<MediaItem> {
+        ready.await()
         if (searchPending) awaitCancellation()
         check(!failSearch) { "search unavailable" }
         if (emptySearch) return emptyList()
@@ -208,6 +292,7 @@ private class FakeSearchGateway(
         userId: String,
         itemId: String,
     ): String {
+        resolution.await()
         resolvedIds += itemId
         check(!resolveFailure) { "materialization failed" }
         return "canonical-1"

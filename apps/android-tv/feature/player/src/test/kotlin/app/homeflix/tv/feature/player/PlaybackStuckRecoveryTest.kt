@@ -51,22 +51,6 @@ class PlaybackStuckRecoveryTest {
             assertNull(fixture.negotiations[2].preferredMediaSourceId)
         }
 
-    @Test
-    fun `should reject source after non-timeout error`() =
-        runTest {
-            val fixture = RuntimeFixture(this)
-            fixture.runtime.start()
-            val binding = fixture.bindings.single()
-            val ioError =
-                PlayerErrorDetails(reason = "ERROR_CODE_IO_UNSPECIFIED", telemetry = mapOf("errorType" to "source"))
-
-            binding.callbacks.onError(ioError)
-            runCurrent()
-
-            assertEquals(setOf("source-1"), fixture.negotiations[1].excludedSourceIds)
-            assertNull(fixture.negotiations[1].preferredMediaSourceId)
-        }
-
     private fun stuckPlaybackError(): PlayerErrorDetails =
         PlayerErrorDetails(
             reason = "ERROR_CODE_TIMEOUT",

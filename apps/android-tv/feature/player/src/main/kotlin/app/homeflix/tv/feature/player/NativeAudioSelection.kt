@@ -38,13 +38,16 @@ internal class NativeAudioSelection {
         requestedOrdinal = null
     }
 
-    fun evaluate(tracks: Tracks): NativeAudioStep {
+    fun evaluate(
+        tracks: Tracks,
+        ready: Boolean = false,
+    ): NativeAudioStep {
         val ordinal = requestedOrdinal ?: return NativeAudioStep.Idle
         val audioTracks =
             tracks.groups
                 .filter { it.type == C.TRACK_TYPE_AUDIO }
                 .flatMap { group -> (0 until group.length).map { index -> group to index } }
-        val step = if (audioTracks.isEmpty()) NativeAudioStep.Waiting else stepFor(ordinal, audioTracks)
+        val step = if (!ready && audioTracks.isEmpty()) NativeAudioStep.Waiting else stepFor(ordinal, audioTracks)
         val settled = step is NativeAudioStep.Confirmed || step is NativeAudioStep.Unavailable
         if (settled) requestedOrdinal = null
         return step

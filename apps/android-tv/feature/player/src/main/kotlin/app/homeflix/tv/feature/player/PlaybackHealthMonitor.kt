@@ -23,6 +23,7 @@ enum class PlaybackHealthFailure {
 }
 
 class PlaybackHealthMonitor {
+    private var pausedAt: Long? = null
     private var loadStartedAtMs: Long? = null
     private var bufferingStartedAtMs: Long? = null
     private var firstFrameRendered = false
@@ -31,6 +32,7 @@ class PlaybackHealthMonitor {
     private var lastPositionSeconds = 0.0
 
     fun onLoad(nowMs: Long) {
+        pausedAt = nowMs
         loadStartedAtMs = nowMs
         bufferingStartedAtMs = null
         firstFrameRendered = false
@@ -59,6 +61,14 @@ class PlaybackHealthMonitor {
         playWhenReady: Boolean,
         nowMs: Long,
     ) {
+        val paused = pausedAt
+        if (playWhenReady && paused != null) {
+            loadStartedAtMs = loadStartedAtMs?.let { it + nowMs - paused }
+            bufferingStartedAtMs = bufferingStartedAtMs?.let { it + nowMs - max(it, paused) }
+            pausedAt = null
+        } else if (!playWhenReady && paused == null) {
+            pausedAt = nowMs
+        }
         val startedBuffering = state == PlaybackEngineState.BUFFERING && this.state != PlaybackEngineState.BUFFERING
         this.state = state
         this.playWhenReady = playWhenReady

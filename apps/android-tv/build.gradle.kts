@@ -38,7 +38,7 @@ val pitestTargets =
             listOf(
                 "app.homeflix.tv.feature.search.SearchContract",
                 "app.homeflix.tv.feature.search.SearchController*",
-                "app.homeflix.tv.feature.search.SearchModelsKt",
+                "app.homeflix.tv.feature.search.SearchUiStateKt",
                 "app.homeflix.tv.feature.search.SearchApi*",
             ).joinToString(","),
         ":feature:library" to

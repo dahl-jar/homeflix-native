@@ -1,6 +1,7 @@
 package app.homeflix.tv.feature.player
 
 import androidx.media3.common.C
+import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -86,8 +87,12 @@ class PlaybackFormatTelemetryTest {
         val fields =
             playbackFormatTelemetry(
                 trackType = "video",
-                format = Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H265).build(),
-                colorTransferOverride = C.COLOR_TRANSFER_ST2084,
+                format =
+                    Format
+                        .Builder()
+                        .setSampleMimeType(MimeTypes.VIDEO_H265)
+                        .setColorInfo(ColorInfo.Builder().setColorTransfer(C.COLOR_TRANSFER_ST2084).build())
+                        .build(),
             )
 
         assertTrue(fields.getValue("hdr") as Boolean)
@@ -98,8 +103,12 @@ class PlaybackFormatTelemetryTest {
         val fields =
             playbackFormatTelemetry(
                 trackType = "video",
-                format = Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H265).build(),
-                colorTransferOverride = C.COLOR_TRANSFER_HLG,
+                format =
+                    Format
+                        .Builder()
+                        .setSampleMimeType(MimeTypes.VIDEO_H265)
+                        .setColorInfo(ColorInfo.Builder().setColorTransfer(C.COLOR_TRANSFER_HLG).build())
+                        .build(),
             )
 
         assertTrue(fields.getValue("hdr") as Boolean)
@@ -114,7 +123,7 @@ class PlaybackFormatTelemetryTest {
                 .setCodecs("hvc1.1.6.L150")
                 .build()
 
-        val fields = playbackFormatTelemetry("video", format, colorTransferOverride = 0)
+        val fields = playbackFormatTelemetry("video", format)
 
         assertFalse(fields.getValue("dolbyVision") as Boolean)
         assertFalse(fields.getValue("hdr") as Boolean)

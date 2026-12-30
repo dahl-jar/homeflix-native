@@ -30,6 +30,8 @@ data class PlaybackTimeline(
     val mode: TimelineMode,
     val originSeconds: Double,
 ) {
+    fun requiresNewStream(seconds: Double): Boolean = mode == TimelineMode.SERVER_PRESEEKED && seconds < originSeconds
+
     fun playerPositionSeconds(itemPositionSeconds: Double): Double =
         when (mode) {
             TimelineMode.ABSOLUTE_ITEM -> itemPositionSeconds

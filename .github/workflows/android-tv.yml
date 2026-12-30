@@ -33,7 +33,7 @@ jobs:
         working-directory: apps/android-tv
 
       - name: Test
-        run: ./gradlew testDebugUnitTest
+        run: ./gradlew testDebugUnitTest :verification:pitest-exclusions:test
         working-directory: apps/android-tv
 
   release:

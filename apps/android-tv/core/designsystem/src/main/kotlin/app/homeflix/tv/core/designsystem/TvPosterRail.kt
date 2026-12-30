@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -39,11 +40,14 @@ fun TvPosterRail(
     modifier: Modifier = Modifier,
     showTitles: Boolean = false,
     firstCardFocusRequester: FocusRequester? = null,
+    listState: LazyListState = rememberLazyListState(),
+    restoreId: String? = null,
 ) {
-    val listState = rememberLazyListState()
+    val restoreFocus = remember { FocusRequester() }
+    var restoring by remember { mutableStateOf(items.any { it.id == restoreId }) }
     var hasFocus by remember { mutableStateOf(false) }
     LaunchedEffect(items.firstOrNull()?.id) {
-        if (!hasFocus) listState.scrollToItem(0)
+        if (!restoring && !hasFocus) listState.scrollToItem(0)
     }
     Column(modifier = modifier) {
         TvRailTitle(title)
@@ -62,12 +66,20 @@ fun TvPosterRail(
                 items = items,
                 key = { _, item -> item.id },
             ) { index, item ->
+                if (restoring && item.id == restoreId) {
+                    LaunchedEffect(Unit) {
+                        restoreFocus.requestFocus()
+                        restoring = false
+                    }
+                }
                 TvPosterRailCard(
                     item = item,
                     showTitle = showTitles,
                     onClick = { onMediaSelected(item) },
                     modifier =
-                        if (index == 0 && firstCardFocusRequester != null) {
+                        if (restoring && item.id == restoreId) {
+                            Modifier.focusRequester(restoreFocus)
+                        } else if (index == 0 && firstCardFocusRequester != null) {
                             Modifier.focusRequester(firstCardFocusRequester)
                         } else {
                             Modifier

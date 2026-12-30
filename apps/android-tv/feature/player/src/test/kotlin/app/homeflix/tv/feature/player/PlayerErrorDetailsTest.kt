@@ -1,5 +1,6 @@
 package app.homeflix.tv.feature.player
 
+import androidx.media3.common.ParserException
 import androidx.media3.common.PlaybackException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -148,6 +149,11 @@ class PlayerErrorDetailsTest {
         @JvmStatic
         fun sourceFailures(): List<Arguments> =
             listOf(
+                Arguments.of(
+                    ParserException.createForMalformedContainer("https://example.test/private source", null),
+                    "parser",
+                    "ParserException",
+                ),
                 Arguments.of(IOException("private source"), "io", "IOException"),
                 Arguments.of(SocketTimeoutException("private source"), "network_timeout", "SocketTimeoutException"),
                 Arguments.of(UnknownHostException("private source"), "dns", "UnknownHostException"),

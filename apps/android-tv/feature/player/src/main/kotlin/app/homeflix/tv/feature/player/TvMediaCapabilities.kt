@@ -1,5 +1,7 @@
 package app.homeflix.tv.feature.player
 
+internal const val HD_WIDTH = 1_920
+internal const val HD_HEIGHT = 1_080
 internal const val DOLBY_VISION_PROFILE_5 = 5
 internal const val DOLBY_VISION_PROFILE_7 = 7
 internal const val DOLBY_VISION_PROFILE_8 = 8
@@ -11,6 +13,7 @@ data class VideoDecoderCapability(
     val maxHeight: Int,
     val maxFrameRate: Int,
     val maxBitrate: Int,
+    val hdFrameRate: Int = maxFrameRate,
 )
 
 data class TvMediaCapabilities(

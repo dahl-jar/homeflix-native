@@ -46,6 +46,7 @@ test('should run the build workflow only for iOS and shared metadata changes', a
 test('should run the Android TV workflow only for Android TV changes', async () => {
     const workflow = await readFile(ANDROID_TV_WORKFLOW_URL, 'utf8');
 
+    assert.match(workflow, /run: \.\/gradlew testDebugUnitTest :verification:pitest-exclusions:test/);
     assert.match(workflow, /push:\n    branches: \[main\]\n    paths:\n      - "apps\/android-tv\/\*\*"/);
     assert.doesNotMatch(workflow, /apps\/ios/);
 });

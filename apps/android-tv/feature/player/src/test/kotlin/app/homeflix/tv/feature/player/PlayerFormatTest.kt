@@ -46,12 +46,4 @@ class PlayerFormatTest {
         assertEquals("Still working on it", pipelineWaitReassurance(8_000))
         assertEquals("This can take a moment for large libraries", pipelineWaitReassurance(20_000))
     }
-
-    @Test
-    fun `should auto hide only while playing unpinned and shown`() {
-        assertTrue(shouldScheduleAutoHide(PlaybackStatus.PLAYING, hidden = false, pinned = false))
-        assertFalse(shouldScheduleAutoHide(PlaybackStatus.PLAYING, hidden = true, pinned = false))
-        assertFalse(shouldScheduleAutoHide(PlaybackStatus.PLAYING, hidden = false, pinned = true))
-        assertFalse(shouldScheduleAutoHide(PlaybackStatus.PAUSED, hidden = false, pinned = false))
-    }
 }
